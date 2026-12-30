@@ -1,37 +1,35 @@
+<div align="center">
+
+<img src="assets/tray_connected.png" alt="PortalKeeper" width="84" />
+
 # PortalKeeper
 
-Cross-platform **Captive Portal Auto-Reconnect Utility** for Windows 11 and Android (Termux + MacroDroid).
+A lightweight utility that auto-reconnects expired captive portal Wi-Fi sessions on Windows 11 and Android.
 
-- **HCMUS Wi-Fi (`HCMUS-STUDENT` / `HCMUS-PUBLIC`):** Automatic OPNsense captive portal re-authentication via pure HTTP (`httpx`).
-- **Dormitory Wi-Fi (`Free Wi-MESH - Rescue`):** Automatic MikroTik SPA + Awing AJAX re-authentication (`VerifyUrl` → `GetCustomer` → `contentAuthenForm`) via pure HTTP (`httpx`), skipping browser ads/timers.
-- **Privacy-friendly probing:** Probe-first design checks `generate_204` before calling `netsh`, minimizing Windows 11 Location indicator flashes while online.
-- **Windows 11 System Tray:** High-contrast Capybara status icons (`connected`, `reconnecting`, `error`, `paused`), left-click immediate reconnect, profile toggles, log/config shortcuts, and optional startup update check.
+<br />
 
-## Quick Start (Windows 11)
+<a href="https://github.com/aoe1920/portal-keeper/releases/latest">
+  <img src="https://img.shields.io/badge/Download_Setup_EXE-16A34A?style=for-the-badge&logo=windows11&logoColor=white" alt="Download Setup EXE" height="40" />
+</a>
 
-```powershell
-python -m pip install -r requirements.txt
-python main.py --tray
-```
+<br />
+<br />
 
-Build installer (`PortalKeeper-Setup.exe`):
+[![release](https://img.shields.io/github/v/release/aoe1920/portal-keeper?style=flat-square&label=release&labelColor=18181b&color=16a34a)](https://github.com/aoe1920/portal-keeper/releases/latest)
+[![downloads](https://img.shields.io/github/downloads/aoe1920/portal-keeper/total?style=flat-square&label=downloads&labelColor=18181b&color=2563eb)](https://github.com/aoe1920/portal-keeper/releases/latest)
+[![license](https://img.shields.io/github/license/aoe1920/portal-keeper?style=flat-square&label=license&labelColor=18181b&color=52525b)](LICENSE)
 
-```powershell
-python -m pip install pyinstaller
-winget install JRSoftware.InnoSetup
-powershell -ExecutionPolicy Bypass -File .\scripts\build_windows.ps1
-```
+</div>
 
-> **Note:** Unsigned builds may trigger Windows SmartScreen on first run (*More info → Run anyway*).
+## Features
 
-## Android (Termux + MacroDroid)
-
-```bash
-bash scripts/termux_setup.sh
-```
-
-Configure MacroDroid to call `http://127.0.0.1:8765/trigger?ssid=[wifi_ssid]&reason=macrodroid` on Wi-Fi state change or a 15-minute timer.
+- Auto-reconnects **HCMUS Wi-Fi** (`HCMUS-STUDENT` / `HCMUS-PUBLIC`) and **KTX Awing** (`Free Wi-MESH - Rescue`) via pure HTTP without browser clicks.
+- Probe-first checks keep internet healthy with minimal latency and avoid unnecessary Windows 11 Location indicator flashes.
+- High-contrast Capybara system tray icons for `connected`, `reconnecting`, `error`, and `paused` states.
+- Left-click to reconnect immediately, toggle profiles, pause monitoring, and open logs or config directly from the tray.
+- Optional startup update check for new GitHub Releases.
+- Companion Termux + MacroDroid webhook integration for Android.
 
 ## License
 
-MIT — Copyright (c) 2027 aoe1920
+[MIT](LICENSE)
