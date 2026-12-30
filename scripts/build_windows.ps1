@@ -32,10 +32,11 @@ New-Item -ItemType Directory -Force -Path (Join-Path $DistDir "logs") | Out-Null
 
 $Iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
 if (-not $Iscc) {
-    $Candidate = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-    if (Test-Path $Candidate) {
-        $Iscc = $Candidate
-    }
+    $Candidates = @(
+        "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+        (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe")
+    )
+    $Iscc = $Candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 
 if ($Iscc) {
