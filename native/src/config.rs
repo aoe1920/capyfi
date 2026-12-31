@@ -51,6 +51,8 @@ pub struct RawProfileConfig {
     #[serde(default = "default_true")]
     pub enabled: bool,
     #[serde(default)]
+    pub display_name: Option<String>,
+    #[serde(default)]
     pub ssids: Vec<String>,
     #[serde(default)]
     pub portal_url: String,
@@ -99,12 +101,36 @@ pub struct GlobalConfig {
 pub struct ProfileConfig {
     pub name: String,
     pub enabled: bool,
+    pub display_name: Option<String>,
     pub ssids: Vec<String>,
     pub portal_url: String,
     pub strategy: String,
     pub cooldown_seconds: u64,
     pub timeout_seconds: f64,
     pub http: HttpProfileConfig,
+}
+
+impl ProfileConfig {
+    pub fn menu_label(&self) -> String {
+        if let Some(label) = self
+            .display_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return label.to_string();
+        }
+        let ssids: Vec<&str> = self
+            .ssids
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if !ssids.is_empty() {
+            return ssids.join(" / ");
+        }
+        self.name.clone()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -119,9 +145,12 @@ impl AppConfig {
         if needle.is_empty() {
             return None;
         }
-        self.profiles
-            .iter()
-            .find(|profile| profile.ssids.iter().any(|s| s.trim().to_lowercase() == needle))
+        self.profiles.iter().find(|profile| {
+            profile
+                .ssids
+                .iter()
+                .any(|s| s.trim().to_lowercase() == needle)
+        })
     }
 }
 
@@ -165,7 +194,7 @@ fn default_method() -> String {
 pub fn load_config(path: &Path) -> Result<AppConfig, String> {
     let raw_text = fs::read_to_string(path).map_err(|e| format!("Failed to read config: {e}"))?;
     let raw: RawConfig =
-        serde_yaml::from_str(&raw_text).map_err(|e| format!("Failed to parse YAML: {e}"))?;
+        serde_yml::from_str(&raw_text).map_err(|e| format!("Failed to parse YAML: {e}"))?;
 
     let min_cooldown = raw.global.min_cooldown_seconds.max(60);
     let global_cfg = GlobalConfig {
@@ -193,6 +222,7 @@ pub fn load_config(path: &Path) -> Result<AppConfig, String> {
             },
             name,
             enabled: p.enabled,
+            display_name: p.display_name,
             ssids: p.ssids,
             portal_url: p.portal_url,
             cooldown_seconds: p.cooldown_seconds.max(min_cooldown),
@@ -210,16 +240,37 @@ pub fn load_config(path: &Path) -> Result<AppConfig, String> {
 
 pub fn persist_check_updates(path: &Path, enabled: bool) -> Result<(), String> {
     let raw_text = fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let mut doc: serde_yaml::Value = serde_yaml::from_str(&raw_text).map_err(|e| e.to_string())?;
-    if let Some(global) = doc
-        .get_mut("global")
-        .and_then(|v| v.as_mapping_mut())
-    {
+    let mut doc: serde_yml::Value = serde_yml::from_str(&raw_text).map_err(|e| e.to_string())?;
+    if let Some(global) = doc.get_mut("global").and_then(|v| v.as_mapping_mut()) {
         global.insert(
-            serde_yaml::Value::String("check_updates_on_startup".to_string()),
-            serde_yaml::Value::Bool(enabled),
+            serde_yml::Value::String("check_updates_on_startup".to_string()),
+            serde_yml::Value::Bool(enabled),
         );
     }
-    let out = serde_yaml::to_string(&doc).map_err(|e| e.to_string())?;
+    let out = serde_yml::to_string(&doc).map_err(|e| e.to_string())?;
+    fs::write(path, out).map_err(|e| e.to_string())
+}
+
+pub fn persist_profile_enabled(
+    path: &Path,
+    profile_name: &str,
+    enabled: bool,
+) -> Result<(), String> {
+    let raw_text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let mut doc: serde_yml::Value = serde_yml::from_str(&raw_text).map_err(|e| e.to_string())?;
+    let Some(profiles) = doc.get_mut("profiles").and_then(|v| v.as_mapping_mut()) else {
+        return Err("Missing profiles section in config".to_string());
+    };
+    let Some(profile) = profiles
+        .get_mut(serde_yml::Value::String(profile_name.to_string()))
+        .and_then(|v| v.as_mapping_mut())
+    else {
+        return Err(format!("Profile {profile_name} not found in config"));
+    };
+    profile.insert(
+        serde_yml::Value::String("enabled".to_string()),
+        serde_yml::Value::Bool(enabled),
+    );
+    let out = serde_yml::to_string(&doc).map_err(|e| e.to_string())?;
     fs::write(path, out).map_err(|e| e.to_string())
 }

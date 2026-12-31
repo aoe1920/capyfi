@@ -1,38 +1,75 @@
-use crate::config::persist_check_updates;
+use crate::config::{persist_check_updates, persist_profile_enabled};
 use crate::logger::LogFields;
-use crate::service::PortalKeeperService;
-use crate::updater::{check_latest_release, UpdateInfo, APP_VERSION};
-use crate::windows::{open_path, open_shell_target, to_wide};
+use crate::service::CapyFiService;
+use crate::updater::{apply_velopack_update, check_latest_release, UpdateInfo, APP_VERSION};
+use crate::windows::{is_autostart_enabled, open_path, open_shell_target, set_autostart, to_wide};
 use chrono::Local;
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
-use tray_icon::{Icon, MouseButton, TrayIconBuilder, TrayIconEvent};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, LoadIconW, PeekMessageW,
-    PostQuitMessage, RegisterClassW, TranslateMessage, CW_USEDEFAULT, IDI_APPLICATION, MSG,
-    PM_REMOVE, WM_QUIT, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, LoadIconW,
+    PostMessageW, PostQuitMessage, RegisterClassW, TranslateMessage, CW_USEDEFAULT, HWND_MESSAGE,
+    IDI_APPLICATION, MSG, WM_APP, WM_QUIT, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
+
+const WM_APP_WAKE: u32 = WM_APP + 1;
 
 const ICON_CONNECTED: &[u8] = include_bytes!("../../assets/tray_connected.png");
 const ICON_RECONNECTING: &[u8] = include_bytes!("../../assets/tray_reconnecting.png");
 const ICON_ERROR: &[u8] = include_bytes!("../../assets/tray_error.png");
 const ICON_PAUSED: &[u8] = include_bytes!("../../assets/tray_paused.png");
 
-fn profile_label(name: &str) -> &str {
-    match name {
-        "hcmus_wifi" => "HCMUS-STUDENT / HCMUS-PUBLIC",
-        "ktx_awing" => "Free Wi-MESH - Rescue",
-        other => other,
+fn wake_ui(hwnd_val: isize) {
+    if hwnd_val != 0 {
+        unsafe {
+            PostMessageW(hwnd_val as HWND, WM_APP_WAKE, 0, 0);
+        }
+    }
+}
+
+fn create_event_window() -> HWND {
+    unsafe {
+        let class_name = to_wide("CapyFiEventWindow");
+        let hinstance = GetModuleHandleW(std::ptr::null());
+        let wc = WNDCLASSW {
+            style: 0,
+            lpfnWndProc: Some(DefWindowProcW),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: hinstance,
+            hIcon: std::ptr::null_mut(),
+            hCursor: std::ptr::null_mut(),
+            hbrBackground: std::ptr::null_mut(),
+            lpszMenuName: std::ptr::null(),
+            lpszClassName: class_name.as_ptr(),
+        };
+        RegisterClassW(&wc);
+        CreateWindowExW(
+            0,
+            class_name.as_ptr(),
+            class_name.as_ptr(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            HWND_MESSAGE,
+            std::ptr::null_mut(),
+            hinstance,
+            std::ptr::null(),
+        )
     }
 }
 
@@ -60,7 +97,9 @@ fn decode_png_icon(bytes: &[u8]) -> Icon {
     let rgba = match info.color_type {
         png::ColorType::Rgba => raw.to_vec(),
         png::ColorType::Rgb => raw
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .flat_map(|c| [c[0], c[1], c[2], 255])
             .collect(),
         _ => raw.to_vec(),
@@ -68,12 +107,30 @@ fn decode_png_icon(bytes: &[u8]) -> Icon {
     Icon::from_rgba(rgba, info.width, info.height).expect("valid icon rgba")
 }
 
-fn icon_for_status(status: &str) -> Icon {
-    match status {
-        "online" | "reconnected" => decode_png_icon(ICON_CONNECTED),
-        "reconnecting" | "rate_limited" => decode_png_icon(ICON_RECONNECTING),
-        "failed" => decode_png_icon(ICON_ERROR),
-        _ => decode_png_icon(ICON_PAUSED),
+struct TrayIcons {
+    connected: Icon,
+    reconnecting: Icon,
+    error: Icon,
+    paused: Icon,
+}
+
+impl TrayIcons {
+    fn load() -> Self {
+        Self {
+            connected: decode_png_icon(ICON_CONNECTED),
+            reconnecting: decode_png_icon(ICON_RECONNECTING),
+            error: decode_png_icon(ICON_ERROR),
+            paused: decode_png_icon(ICON_PAUSED),
+        }
+    }
+
+    fn for_status(&self, status: &str) -> Icon {
+        match status {
+            "online" | "reconnected" => self.connected.clone(),
+            "reconnecting" | "rate_limited" => self.reconnecting.clone(),
+            "failed" => self.error.clone(),
+            _ => self.paused.clone(),
+        }
     }
 }
 
@@ -84,7 +141,10 @@ struct UiState {
     last_checked: String,
     paused: bool,
     check_updates: bool,
+    checking_updates: bool,
     update: Option<UpdateInfo>,
+    update_downloading: bool,
+    update_progress: Option<i16>,
     dirty: bool,
 }
 
@@ -111,16 +171,8 @@ impl UiState {
     }
 }
 
-fn show_first_run_notification(marker_path: PathBuf) {
-    if marker_path.exists() {
-        return;
-    }
-    if let Some(parent) = marker_path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let _ = fs::write(&marker_path, "shown");
-
-    thread::spawn(|| unsafe {
+fn show_notification(title: String, message: String) {
+    thread::spawn(move || unsafe {
         let class_name = to_wide("CapyFiNotifyWindow");
         let hinstance = GetModuleHandleW(std::ptr::null());
         let wc = WNDCLASSW {
@@ -158,7 +210,7 @@ fn show_first_run_notification(marker_path: PathBuf) {
         data.hWnd = hwnd;
         data.uID = 77;
         data.uFlags = NIF_ICON | NIF_TIP | NIF_INFO;
-        let app_icon = LoadIconW(hinstance, 1 as *const u16);
+        let app_icon = LoadIconW(hinstance, std::ptr::without_provenance::<u16>(1));
         data.hIcon = if app_icon.is_null() {
             LoadIconW(std::ptr::null_mut(), IDI_APPLICATION)
         } else {
@@ -166,16 +218,28 @@ fn show_first_run_notification(marker_path: PathBuf) {
         };
         data.dwInfoFlags = NIIF_INFO;
         copy_utf16_fixed(&mut data.szTip, "CapyFi");
-        copy_utf16_fixed(&mut data.szInfoTitle, "CapyFi đang chạy nền");
-        copy_utf16_fixed(
-            &mut data.szInfo,
-            "Bấm biểu tượng ^ ở góc phải thanh tác vụ để mở menu hoặc kéo icon Capybara ra ngoài.",
-        );
+        copy_utf16_fixed(&mut data.szInfoTitle, &title);
+        copy_utf16_fixed(&mut data.szInfo, &message);
         Shell_NotifyIconW(NIM_ADD, &data);
         thread::sleep(Duration::from_secs(7));
         Shell_NotifyIconW(NIM_DELETE, &data);
         DestroyWindow(hwnd);
     });
+}
+
+fn show_first_run_notification(marker_path: PathBuf) {
+    if marker_path.exists() {
+        return;
+    }
+    if let Some(parent) = marker_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(&marker_path, "shown");
+    show_notification(
+        "CapyFi đang chạy nền".to_string(),
+        "Bấm biểu tượng ^ ở góc phải thanh tác vụ để mở menu hoặc kéo icon Capybara ra ngoài."
+            .to_string(),
+    );
 }
 
 fn copy_utf16_fixed(dst: &mut [u16], src: &str) {
@@ -187,40 +251,70 @@ fn copy_utf16_fixed(dst: &mut [u16], src: &str) {
 }
 
 fn trigger_cycle(
-    service: Arc<PortalKeeperService>,
+    service: Arc<CapyFiService>,
     ui: Arc<Mutex<UiState>>,
     reason: &'static str,
+    wake_hwnd: isize,
 ) {
     if matches!(reason, "tray_manual" | "tray_resume") {
         let mut state = ui.lock().unwrap_or_else(|e| e.into_inner());
         state.status = "reconnecting".to_string();
         state.dirty = true;
+        drop(state);
+        wake_ui(wake_hwnd);
     }
     let outcome = service.run_cycle(reason);
     let now = Local::now().format("%H:%M:%S").to_string();
-    let mut state = ui.lock().unwrap_or_else(|e| e.into_inner());
-    let next_ssid = if let Some(s) = outcome.ssid {
-        s
-    } else if outcome.status == "online" {
-        state.ssid.clone()
-    } else {
-        String::new()
+    let mut should_wake = false;
+    {
+        let mut state = ui.lock().unwrap_or_else(|e| e.into_inner());
+        let next_ssid = if let Some(s) = outcome.ssid {
+            s
+        } else if outcome.status == "online" {
+            state.ssid.clone()
+        } else {
+            String::new()
+        };
+        let changed = state.status != outcome.status || state.ssid != next_ssid;
+        state.status = outcome.status;
+        state.ssid = next_ssid;
+        state.last_checked = now;
+        if changed || matches!(reason, "tray_manual" | "tray_resume") {
+            state.dirty = true;
+            should_wake = true;
+        }
+    }
+    if should_wake {
+        wake_ui(wake_hwnd);
+    }
+}
+
+fn toggle_pause(service: &Arc<CapyFiService>, ui: &Arc<Mutex<UiState>>, wake_hwnd: isize) {
+    let now_paused = {
+        let mut state = ui.lock().unwrap_or_else(|e| e.into_inner());
+        state.paused = !state.paused;
+        if state.paused {
+            state.status = "paused".to_string();
+            state.dirty = true;
+        }
+        state.paused
     };
-    let changed = state.status != outcome.status || state.ssid != next_ssid;
-    state.status = outcome.status;
-    state.ssid = next_ssid;
-    state.last_checked = now;
-    if changed || matches!(reason, "tray_manual" | "tray_resume") {
-        state.dirty = true;
+    if !now_paused {
+        let svc = Arc::clone(service);
+        let ui_clone = Arc::clone(ui);
+        thread::spawn(move || trigger_cycle(svc, ui_clone, "tray_resume", wake_hwnd));
     }
 }
 
 pub fn run_tray(
-    service: Arc<PortalKeeperService>,
+    service: Arc<CapyFiService>,
     app_root: PathBuf,
     config_path: PathBuf,
     log_path: PathBuf,
 ) {
+    let event_hwnd = create_event_window();
+    let wake_hwnd = event_hwnd as isize;
+
     let initial_check_updates = service.config.global_cfg.check_updates_on_startup;
     let ui = Arc::new(Mutex::new(UiState {
         status: "idle".to_string(),
@@ -228,7 +322,10 @@ pub fn run_tray(
         last_checked: String::new(),
         paused: false,
         check_updates: initial_check_updates,
+        checking_updates: false,
         update: None,
+        update_downloading: false,
+        update_progress: None,
         dirty: false,
     }));
 
@@ -243,38 +340,32 @@ pub fn run_tray(
     let mut profile_items: HashMap<String, (String, CheckMenuItem)> = HashMap::new();
     for profile in &service.config.profiles {
         let item = CheckMenuItem::new(
-            profile_label(&profile.name),
+            profile.menu_label(),
             true,
             service.is_profile_enabled(&profile.name),
             None,
         );
         let _ = wifi_submenu.append(&item);
-        profile_items.insert(
-            item.id().0.clone(),
-            (profile.name.clone(), item),
-        );
+        profile_items.insert(item.id().0.clone(), (profile.name.clone(), item));
     }
 
     let more_submenu = Submenu::new("Khác", true);
     let log_item = MenuItem::new("Nhật ký", true, None);
     let config_item = MenuItem::new("Cấu hình", true, None);
     let folder_item = MenuItem::new("Thư mục cài", true, None);
-    let update_toggle_item = CheckMenuItem::new(
-        "Tự kiểm tra cập nhật",
-        true,
-        initial_check_updates,
-        None,
-    );
-    let footer_item = MenuItem::new(
-        format!("v{APP_VERSION} · © 2027 aoe1920"),
-        false,
-        None,
-    );
+    let autostart_item =
+        CheckMenuItem::new("Khởi động cùng Windows", true, is_autostart_enabled(), None);
+    let check_update_now_item = MenuItem::new("Kiểm tra cập nhật ngay", true, None);
+    let update_toggle_item =
+        CheckMenuItem::new("Tự kiểm tra cập nhật", true, initial_check_updates, None);
+    let footer_item = MenuItem::new(format!("v{APP_VERSION} · © 2027 aoe1920"), false, None);
     let _ = more_submenu.append_items(&[
         &log_item,
         &config_item,
         &folder_item,
         &PredefinedMenuItem::separator(),
+        &autostart_item,
+        &check_update_now_item,
         &update_toggle_item,
         &PredefinedMenuItem::separator(),
         &footer_item,
@@ -292,13 +383,26 @@ pub fn run_tray(
         &quit_item,
     ]);
 
+    let icons = TrayIcons::load();
     let tray_icon = TrayIconBuilder::new()
         .with_menu(Box::new(menu.clone()))
         .with_tooltip("CapyFi")
-        .with_icon(icon_for_status("idle"))
+        .with_icon(icons.for_status("idle"))
         .with_menu_on_left_click(false)
         .build()
         .expect("failed to build tray icon");
+
+    let (menu_tx, menu_rx) = mpsc::channel();
+    MenuEvent::set_event_handler(Some(move |event| {
+        let _ = menu_tx.send(event);
+        wake_ui(wake_hwnd);
+    }));
+
+    let (tray_tx, tray_rx) = mpsc::channel();
+    TrayIconEvent::set_event_handler(Some(move |event| {
+        let _ = tray_tx.send(event);
+        wake_ui(wake_hwnd);
+    }));
 
     let stop_flag = Arc::new(AtomicBool::new(false));
     let poll_interval = service.config.global_cfg.poll_interval_seconds;
@@ -311,7 +415,12 @@ pub fn run_tray(
             while !stop.load(Ordering::Relaxed) {
                 let paused = ui_clone.lock().unwrap_or_else(|e| e.into_inner()).paused;
                 if !paused {
-                    trigger_cycle(Arc::clone(&svc), Arc::clone(&ui_clone), "tray_poll");
+                    trigger_cycle(
+                        Arc::clone(&svc),
+                        Arc::clone(&ui_clone),
+                        "tray_poll",
+                        wake_hwnd,
+                    );
                 }
                 for _ in 0..(poll_interval * 10) {
                     if stop.load(Ordering::Relaxed) {
@@ -340,6 +449,8 @@ pub fn run_tray(
                 let mut state = ui_clone.lock().unwrap_or_else(|e| e.into_inner());
                 state.update = Some(info);
                 state.dirty = true;
+                drop(state);
+                wake_ui(wake_hwnd);
             }
         });
     }
@@ -351,17 +462,16 @@ pub fn run_tray(
     show_first_run_notification(welcome_marker);
 
     let mut update_inserted = false;
-    let menu_rx = MenuEvent::receiver();
-    let tray_rx = TrayIconEvent::receiver();
 
     unsafe {
         let mut msg: MSG = std::mem::zeroed();
         while !stop_flag.load(Ordering::Relaxed) {
-            while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
-                if msg.message == WM_QUIT {
-                    stop_flag.store(true, Ordering::Relaxed);
-                    break;
-                }
+            let status = GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0);
+            if status <= 0 || msg.message == WM_QUIT {
+                stop_flag.store(true, Ordering::Relaxed);
+                break;
+            }
+            if msg.message != WM_APP_WAKE {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
@@ -369,13 +479,11 @@ pub fn run_tray(
             while let Ok(event) = tray_rx.try_recv() {
                 if let TrayIconEvent::Click {
                     button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
                     ..
                 } = event
                 {
-                    let svc = Arc::clone(&service);
-                    let ui_clone = Arc::clone(&ui);
-                    ui_clone.lock().unwrap_or_else(|e| e.into_inner()).paused = false;
-                    thread::spawn(move || trigger_cycle(svc, ui_clone, "tray_manual"));
+                    toggle_pause(&service, &ui, wake_hwnd);
                 }
             }
 
@@ -385,22 +493,9 @@ pub fn run_tray(
                     let svc = Arc::clone(&service);
                     let ui_clone = Arc::clone(&ui);
                     ui_clone.lock().unwrap_or_else(|e| e.into_inner()).paused = false;
-                    thread::spawn(move || trigger_cycle(svc, ui_clone, "tray_manual"));
+                    thread::spawn(move || trigger_cycle(svc, ui_clone, "tray_manual", wake_hwnd));
                 } else if id == &pause_item.id().0 {
-                    let now_paused = {
-                        let mut state = ui.lock().unwrap_or_else(|e| e.into_inner());
-                        state.paused = !state.paused;
-                        if state.paused {
-                            state.status = "paused".to_string();
-                            state.dirty = true;
-                        }
-                        state.paused
-                    };
-                    if !now_paused {
-                        let svc = Arc::clone(&service);
-                        let ui_clone = Arc::clone(&ui);
-                        thread::spawn(move || trigger_cycle(svc, ui_clone, "tray_resume"));
-                    }
+                    toggle_pause(&service, &ui, wake_hwnd);
                 } else if id == &log_item.id().0 {
                     open_path(&log_path);
                 } else if id == &config_item.id().0 {
@@ -408,14 +503,156 @@ pub fn run_tray(
                 } else if id == &folder_item.id().0 {
                     open_path(&app_root);
                 } else if id == &update_item.id().0 {
-                    let url = ui
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .update
-                        .as_ref()
-                        .map(|u| u.release_url.clone());
-                    if let Some(u) = url {
-                        open_shell_target(&u);
+                    let maybe_info = {
+                        let mut state = ui.lock().unwrap_or_else(|e| e.into_inner());
+                        if state.update_downloading {
+                            None
+                        } else if let Some(info) = state.update.clone() {
+                            if info.velopack_update.is_some() {
+                                state.update_downloading = true;
+                                state.update_progress = Some(0);
+                                state.dirty = true;
+                            }
+                            Some(info)
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some(info) = maybe_info {
+                        if let Some(vp_info) = info.velopack_update {
+                            let svc = Arc::clone(&service);
+                            let ui_clone = Arc::clone(&ui);
+                            let ui_progress = Arc::clone(&ui);
+                            let fallback_url = info.release_url.clone();
+                            let (prog_tx, prog_rx) = mpsc::channel::<i16>();
+                            thread::spawn(move || {
+                                let mut last_pct: i16 = -1;
+                                while let Ok(pct) = prog_rx.recv() {
+                                    let clamped = pct.clamp(0, 100);
+                                    if clamped != last_pct {
+                                        last_pct = clamped;
+                                        let mut state =
+                                            ui_progress.lock().unwrap_or_else(|e| e.into_inner());
+                                        state.update_progress = Some(clamped);
+                                        state.dirty = true;
+                                        drop(state);
+                                        wake_ui(wake_hwnd);
+                                    }
+                                }
+                            });
+                            thread::spawn(move || {
+                                svc.logger.log(
+                                    "INFO",
+                                    "Starting Velopack in-app update",
+                                    LogFields {
+                                        outcome: Some("update_applying"),
+                                        ..Default::default()
+                                    },
+                                );
+                                if let Err(err) = apply_velopack_update(&vp_info, Some(prog_tx)) {
+                                    let msg =
+                                        format!("Velopack update failed ({err}); opening browser");
+                                    svc.logger.log(
+                                        "WARNING",
+                                        &msg,
+                                        LogFields {
+                                            outcome: Some("update_failed"),
+                                            ..Default::default()
+                                        },
+                                    );
+                                    let mut state =
+                                        ui_clone.lock().unwrap_or_else(|e| e.into_inner());
+                                    state.update_downloading = false;
+                                    state.update_progress = None;
+                                    state.dirty = true;
+                                    drop(state);
+                                    wake_ui(wake_hwnd);
+                                    open_shell_target(&fallback_url);
+                                }
+                            });
+                        } else {
+                            open_shell_target(&info.release_url);
+                        }
+                    }
+                } else if id == &check_update_now_item.id().0 {
+                    let should_check = {
+                        let mut state = ui.lock().unwrap_or_else(|e| e.into_inner());
+                        if state.checking_updates || state.update_downloading {
+                            false
+                        } else {
+                            state.checking_updates = true;
+                            state.dirty = true;
+                            true
+                        }
+                    };
+                    if should_check {
+                        let svc = Arc::clone(&service);
+                        let ui_clone = Arc::clone(&ui);
+                        thread::spawn(move || {
+                            let found = check_latest_release(APP_VERSION);
+                            let mut state = ui_clone.lock().unwrap_or_else(|e| e.into_inner());
+                            state.checking_updates = false;
+                            if let Some(info) = found {
+                                let version = info.latest_version.clone();
+                                state.update = Some(info);
+                                state.dirty = true;
+                                drop(state);
+                                let msg = format!("Update available: v{version}");
+                                svc.logger.log(
+                                    "INFO",
+                                    &msg,
+                                    LogFields {
+                                        outcome: Some("update_available"),
+                                        ..Default::default()
+                                    },
+                                );
+                                show_notification(
+                                    "Có bản cập nhật mới".to_string(),
+                                    format!(
+                                        "Phiên bản v{version} đã sẵn sàng trong menu khay hệ thống."
+                                    ),
+                                );
+                            } else {
+                                state.dirty = true;
+                                drop(state);
+                                show_notification(
+                                    "CapyFi đã ở bản mới nhất".to_string(),
+                                    format!("Phiên bản hiện tại: v{APP_VERSION}"),
+                                );
+                            }
+                            wake_ui(wake_hwnd);
+                        });
+                    }
+                } else if id == &autostart_item.id().0 {
+                    let target = !is_autostart_enabled();
+                    match set_autostart(target) {
+                        Ok(()) => {
+                            autostart_item.set_checked(target);
+                            let msg = format!(
+                                "Autostart {} from tray",
+                                if target { "enabled" } else { "disabled" }
+                            );
+                            service.logger.log(
+                                "INFO",
+                                &msg,
+                                LogFields {
+                                    outcome: Some("autostart_toggled"),
+                                    ..Default::default()
+                                },
+                            );
+                        }
+                        Err(err) => {
+                            autostart_item.set_checked(is_autostart_enabled());
+                            let msg = format!("Failed to update autostart: {err}");
+                            service.logger.log(
+                                "WARNING",
+                                &msg,
+                                LogFields {
+                                    outcome: Some("autostart_error"),
+                                    ..Default::default()
+                                },
+                            );
+                        }
                     }
                 } else if id == &update_toggle_item.id().0 {
                     let enabled = {
@@ -442,12 +679,28 @@ pub fn run_tray(
                                 let mut state = ui_clone.lock().unwrap_or_else(|e| e.into_inner());
                                 state.update = Some(info);
                                 state.dirty = true;
+                                drop(state);
+                                wake_ui(wake_hwnd);
                             }
                         });
                     }
                 } else if let Some((profile_name, check_item)) = profile_items.get(id) {
                     let now_enabled = service.toggle_profile(profile_name);
                     check_item.set_checked(now_enabled);
+                    if let Err(err) =
+                        persist_profile_enabled(&config_path, profile_name, now_enabled)
+                    {
+                        let msg = format!("Failed to persist profile {profile_name}: {err}");
+                        service.logger.log(
+                            "WARNING",
+                            &msg,
+                            LogFields {
+                                profile: Some(profile_name),
+                                outcome: Some("config_persist_error"),
+                                ..Default::default()
+                            },
+                        );
+                    }
                 } else if id == &quit_item.id().0 {
                     stop_flag.store(true, Ordering::Relaxed);
                     PostQuitMessage(0);
@@ -465,19 +718,47 @@ pub fn run_tray(
             };
             if let Some(snap) = snapshot {
                 status_item.set_text(snap.status_menu_text());
-                pause_item.set_text(if snap.paused { "Tiếp tục" } else { "Tạm dừng" });
+                pause_item.set_text(if snap.paused {
+                    "Tiếp tục"
+                } else {
+                    "Tạm dừng"
+                });
+                check_update_now_item.set_text(if snap.checking_updates {
+                    "Đang kiểm tra cập nhật..."
+                } else {
+                    "Kiểm tra cập nhật ngay"
+                });
+                check_update_now_item
+                    .set_enabled(!snap.checking_updates && !snap.update_downloading);
                 let _ = tray_icon.set_tooltip(Some(snap.tooltip_text()));
-                let _ = tray_icon.set_icon(Some(icon_for_status(&snap.status)));
+                let _ = tray_icon.set_icon(Some(icons.for_status(&snap.status)));
                 if let Some(ref info) = snap.update {
-                    update_item.set_text(format!("⬆ Tải bản v{}", info.latest_version));
+                    if snap.update_downloading {
+                        let label = match snap.update_progress {
+                            Some(pct) => format!("⏳ Đang tải {pct}%..."),
+                            None => "⏳ Đang tải bản cập nhật...".to_string(),
+                        };
+                        update_item.set_text(label);
+                        update_item.set_enabled(false);
+                    } else {
+                        let label = if info.velopack_update.is_some() {
+                            format!("⬆ Cập nhật & khởi động lại v{}", info.latest_version)
+                        } else {
+                            format!("⬆ Tải bản v{}", info.latest_version)
+                        };
+                        update_item.set_text(label);
+                        update_item.set_enabled(true);
+                    }
                     if !update_inserted {
                         let _ = menu.insert(&update_item, 1);
                         update_inserted = true;
                     }
                 }
             }
+        }
 
-            thread::sleep(Duration::from_millis(50));
+        if !event_hwnd.is_null() {
+            DestroyWindow(event_hwnd);
         }
     }
 }

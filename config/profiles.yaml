@@ -8,7 +8,6 @@ global:
   log_file: "logs/auto_wifi.log"
   log_max_bytes: 5242880
   log_backup_count: 3
-  lock_file: "logs/portal_keeper.lock"
   probe_endpoints:
     primary:
       url: "http://connectivitycheck.gstatic.com/generate_204"
@@ -21,12 +20,12 @@ global:
 profiles:
   hcmus_wifi:
     enabled: true
+    display_name: "HCMUS-STUDENT / HCMUS-PUBLIC"
     ssids:
       - "HCMUS-Student"
       - "HCMUS-Public"
     portal_url: "http://10.232.0.1:8000/index.html"
     strategy: "hcmus_wifi"
-    execution_mode: "http_then_browser"
     cooldown_seconds: 60
     timeout_seconds: 15.0
     http:
@@ -36,33 +35,20 @@ profiles:
       extra_payload:
         user: ""
         password: ""
-    browser:
-      checkbox_selector: "#termsCheckboxCustomAnon"
-      submit_selector: "#signin_anon"
-      wait_before_submit_seconds: 0.5
-      post_submit_wait_seconds: 3.0
 
   ktx_awing:
     enabled: true
+    display_name: "Free Wi-MESH - Rescue"
     ssids:
       - "Free-Wifimesh"
       - "Free Wi-MESH - Rescue"
     portal_url: "http://186.186.0.1/login"
     strategy: "ktx_awing"
-    execution_mode: "http_then_browser"
     cooldown_seconds: 60
     timeout_seconds: 20.0
     http:
       method: "POST"
       submit_url: ""
       default_serial: "CC:2D:E0:1C:00:65"
-      csrf_field_names:
-        - "_token"
-        - "csrf_token"
-        - "token"
       countdown_seconds: 0.0
       extra_payload: {}
-    browser:
-      countdown_seconds: 6.0
-      submit_selector: "#logo_button, button:has-text('TIẾP TỤC'), button[type='submit'], button:has-text('Continue')"
-      post_submit_wait_seconds: 3.0

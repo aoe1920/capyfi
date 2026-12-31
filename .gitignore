@@ -1,13 +1,6 @@
-.venv/
-__pycache__/
-*.py[cod]
-.pytest_cache/
 logs/
 *.log
-*.lock
-!native/Cargo.lock
 dist/
 build/
 native/target/
-*.spec
 .env

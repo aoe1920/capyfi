@@ -1,9 +1,8 @@
 use crate::config::{GlobalConfig, ProbeEndpointConfig};
 use regex::Regex;
-use reqwest::blocking::Client;
-use reqwest::redirect::Policy;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+use ureq::Agent;
 use url::Url;
 
 #[derive(Debug, Clone)]
@@ -25,7 +24,8 @@ fn meta_refresh_re() -> &'static Regex {
 fn js_redirect_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r#"(?i)(?:window\.|self\.|top\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']"#).unwrap()
+        Regex::new(r#"(?i)(?:window\.|self\.|top\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']"#)
+            .unwrap()
     })
 }
 
@@ -58,23 +58,25 @@ pub fn extract_html_redirect(html: &str, base_url: &str) -> Option<String> {
 
 pub struct ConnectivityProbe {
     endpoints: Vec<ProbeEndpointConfig>,
-    client: Client,
+    agent: Agent,
 }
 
 impl ConnectivityProbe {
     pub fn new(global_cfg: &GlobalConfig) -> Self {
-        let client = Client::builder()
-            .timeout(Duration::from_secs_f64(global_cfg.probe_timeout_seconds))
-            .redirect(Policy::none())
-            .user_agent("CapyFi/0.2")
-            .build()
-            .unwrap_or_else(|_| Client::new());
+        let config = ureq::config::Config::builder()
+            .timeout_global(Some(Duration::from_secs_f64(
+                global_cfg.probe_timeout_seconds,
+            )))
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .user_agent(format!("CapyFi/{}", crate::updater::APP_VERSION))
+            .build();
         Self {
             endpoints: vec![
                 global_cfg.primary_probe.clone(),
                 global_cfg.fallback_probe.clone(),
             ],
-            client,
+            agent: config.new_agent(),
         }
     }
 
@@ -98,7 +100,7 @@ impl ConnectivityProbe {
 
     fn check_endpoint(&self, endpoint: &ProbeEndpointConfig) -> ProbeResult {
         let started = Instant::now();
-        let resp = match self.client.get(&endpoint.url).send() {
+        let mut resp = match self.agent.get(&endpoint.url).call() {
             Ok(r) => r,
             Err(_) => {
                 return ProbeResult {
@@ -114,7 +116,7 @@ impl ConnectivityProbe {
         let status = resp.status().as_u16();
         let location = resp
             .headers()
-            .get(reqwest::header::LOCATION)
+            .get("location")
             .and_then(|v| v.to_str().ok())
             .map(|s| s.to_string());
 
@@ -135,7 +137,7 @@ impl ConnectivityProbe {
             };
         }
 
-        let body = resp.text().unwrap_or_default();
+        let body = resp.body_mut().read_to_string().unwrap_or_default();
         let latency_ms = started.elapsed().as_secs_f64() * 1000.0;
 
         if status == endpoint.expected_status {

@@ -21,16 +21,25 @@ struct ServiceState {
     last_outcome: Option<String>,
 }
 
-pub struct PortalKeeperService {
+pub struct CapyFiService {
     pub config: AppConfig,
     pub logger: Arc<RotatingLogger>,
     probe: ConnectivityProbe,
+    ssid_provider: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     state: Mutex<ServiceState>,
     cycle_lock: Mutex<()>,
 }
 
-impl PortalKeeperService {
+impl CapyFiService {
     pub fn new(config: AppConfig, logger: Arc<RotatingLogger>) -> Self {
+        Self::with_ssid_provider(config, logger, Arc::new(get_active_wifi_ssid))
+    }
+
+    pub fn with_ssid_provider(
+        config: AppConfig,
+        logger: Arc<RotatingLogger>,
+        ssid_provider: Arc<dyn Fn() -> Option<String> + Send + Sync>,
+    ) -> Self {
         let enabled_profiles = config
             .profiles
             .iter()
@@ -47,6 +56,7 @@ impl PortalKeeperService {
             config,
             logger,
             probe,
+            ssid_provider,
             state: Mutex::new(ServiceState {
                 rate_limiter,
                 enabled_profiles,
@@ -136,7 +146,7 @@ impl PortalKeeperService {
             };
         }
 
-        let Some(active_ssid) = get_active_wifi_ssid() else {
+        let Some(active_ssid) = (self.ssid_provider)() else {
             let should_log = {
                 let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 let flag =

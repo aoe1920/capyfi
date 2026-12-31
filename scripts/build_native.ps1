@@ -1,6 +1,6 @@
 param(
     [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path,
-    [string]$Version = "0.2.2"
+    [string]$Version = "0.2.3"
 )
 
 $ErrorActionPreference = "Stop"
@@ -40,7 +40,7 @@ New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
 Copy-Item -Force (Join-Path $NativeDir "target\release\capyfi.exe") (Join-Path $StageDir "CapyFi.exe")
 Copy-Item -Recurse -Force (Join-Path $ProjectRoot "config") $StageDir
 New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "assets") | Out-Null
-Copy-Item -Force (Join-Path $ProjectRoot "assets\portal_keeper.ico") (Join-Path $StageDir "assets")
+Copy-Item -Force (Join-Path $ProjectRoot "assets\capyfi.ico") (Join-Path $StageDir "assets")
 New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "logs") | Out-Null
 
 if (Test-Path $OutDir) {
@@ -57,7 +57,7 @@ Set-Location $ProjectRoot
     --packTitle "CapyFi" `
     --packAuthors "aoe1920" `
     --runtime "win-x64" `
-    --icon (Join-Path $ProjectRoot "assets\portal_keeper.ico") `
+    --icon (Join-Path $ProjectRoot "assets\capyfi.ico") `
     --outputDir $OutDir
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE

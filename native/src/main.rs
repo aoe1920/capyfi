@@ -12,7 +12,7 @@ mod windows;
 
 use config::load_config;
 use logger::{LogFields, RotatingLogger};
-use service::PortalKeeperService;
+use service::CapyFiService;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -25,11 +25,41 @@ fn get_app_root() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-fn resolve_runtime_path(raw: &Path, app_root: &Path) -> PathBuf {
+pub fn is_velopack_install(app_root: &Path) -> bool {
+    app_root
+        .parent()
+        .map(|parent| parent.join("Update.exe").exists())
+        .unwrap_or(false)
+}
+
+pub fn resolve_data_root(app_root: &Path) -> PathBuf {
+    if is_velopack_install(app_root) {
+        if let Some(parent) = app_root.parent() {
+            return parent.join("data");
+        }
+    }
+    app_root.to_path_buf()
+}
+
+pub fn ensure_user_config(app_root: &Path, data_root: &Path) -> PathBuf {
+    let target = data_root.join("config").join("profiles.yaml");
+    if !target.exists() && data_root != app_root {
+        let bundled = app_root.join("config").join("profiles.yaml");
+        if bundled.exists() {
+            if let Some(parent) = target.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::copy(&bundled, &target);
+        }
+    }
+    target
+}
+
+fn resolve_runtime_path(raw: &Path, data_root: &Path) -> PathBuf {
     if raw.is_absolute() {
         raw.to_path_buf()
     } else {
-        app_root.join(raw)
+        data_root.join(raw)
     }
 }
 
@@ -40,15 +70,13 @@ fn main() {
     let once_mode = args.iter().any(|a| a == "--once");
 
     let app_root = get_app_root();
-    let config_path = app_root.join("config").join("profiles.yaml");
+    let data_root = resolve_data_root(&app_root);
+    let config_path = ensure_user_config(&app_root, &data_root);
     let config = match load_config(&config_path) {
         Ok(c) => c,
         Err(err) => {
-            let fallback_log = RotatingLogger::new(
-                app_root.join("logs").join("auto_wifi.log"),
-                5_242_880,
-                3,
-            );
+            let fallback_log =
+                RotatingLogger::new(data_root.join("logs").join("auto_wifi.log"), 5_242_880, 3);
             fallback_log.log(
                 "ERROR",
                 &err,
@@ -61,7 +89,7 @@ fn main() {
         }
     };
 
-    let log_path = resolve_runtime_path(&config.global_cfg.log_file, &app_root);
+    let log_path = resolve_runtime_path(&config.global_cfg.log_file, &data_root);
     let logger = Arc::new(RotatingLogger::new(
         log_path.clone(),
         config.global_cfg.log_max_bytes,
@@ -80,7 +108,7 @@ fn main() {
         std::process::exit(1);
     }
 
-    let service = Arc::new(PortalKeeperService::new(config, Arc::clone(&logger)));
+    let service = Arc::new(CapyFiService::new(config, Arc::clone(&logger)));
     if once_mode {
         service.run_cycle("cli_once");
         return;
@@ -91,21 +119,99 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use crate::probe::extract_html_redirect;
-    use crate::profiles::{extract_awing_redirect_url, parse_html_form};
+    use crate::config::{
+        load_config, persist_check_updates, persist_profile_enabled, AppConfig, GlobalConfig,
+        HttpProfileConfig, ProbeEndpointConfig, ProfileConfig,
+    };
+    use crate::logger::RotatingLogger;
+    use crate::probe::{extract_html_redirect, ConnectivityProbe};
+    use crate::profiles::{
+        authenticate_profile, extract_awing_redirect_url, fetch_awing_campaign_form,
+        parse_html_form,
+    };
     use crate::rate_limiter::RateLimiter;
+    use crate::service::CapyFiService;
     use crate::updater::is_newer_version;
-    use crate::windows::parse_netsh_ssid;
+    use crate::windows::{build_autostart_command, decode_dot11_ssid};
+    use crate::{ensure_user_config, is_velopack_install, resolve_data_root};
+    use std::collections::HashMap;
+    use std::fs;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use std::thread;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn unique_temp_dir(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("capyfi_test_{label}_{nanos}"));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn spawn_http_server<F>(max_requests: usize, handler: F) -> (String, thread::JoinHandle<()>)
+    where
+        F: Fn(usize, &str) -> String + Send + 'static,
+    {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = thread::spawn(move || {
+            for idx in 0..max_requests {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let resp = handler(idx, &req);
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+        (format!("http://127.0.0.1:{}", addr.port()), handle)
+    }
+
+    fn make_global_cfg(
+        primary_url: String,
+        fallback_url: String,
+        log_file: PathBuf,
+    ) -> GlobalConfig {
+        GlobalConfig {
+            poll_interval_seconds: 5,
+            min_cooldown_seconds: 60,
+            max_backoff_seconds: 900,
+            backoff_multiplier: 2.0,
+            probe_timeout_seconds: 2.0,
+            check_updates_on_startup: true,
+            log_file,
+            log_max_bytes: 1_048_576,
+            log_backup_count: 1,
+            primary_probe: ProbeEndpointConfig {
+                url: primary_url,
+                expected_status: 204,
+                expected_body: None,
+            },
+            fallback_probe: ProbeEndpointConfig {
+                url: fallback_url,
+                expected_status: 200,
+                expected_body: Some("Microsoft Connect Test".to_string()),
+            },
+        }
+    }
 
     #[test]
-    fn test_parse_netsh_ssid() {
-        let connected = "    State : connected\n    SSID : Free Wi-MESH - Rescue\n";
+    fn test_decode_dot11_ssid() {
         assert_eq!(
-            parse_netsh_ssid(connected).as_deref(),
+            decode_dot11_ssid(b"Free Wi-MESH - Rescue").as_deref(),
             Some("Free Wi-MESH - Rescue")
         );
-        let disconnected = "    State : disconnected\n";
-        assert!(parse_netsh_ssid(disconnected).is_none());
+        assert!(decode_dot11_ssid(b"").is_none());
+        assert!(decode_dot11_ssid(b"   ").is_none());
     }
 
     #[test]
@@ -157,5 +263,351 @@ mod tests {
         assert!(!is_newer_version("0.2.0", "v0.2.0"));
         assert!(!is_newer_version("0.2.0", "v0.1.9"));
         assert!(!is_newer_version("0.2.0", ""));
+        assert!(is_newer_version("0.2.2", "v0.2.10"));
+    }
+
+    #[test]
+    fn test_velopack_data_root_and_autostart_command() {
+        let root = unique_temp_dir("velopack");
+        let current = root.join("current");
+        fs::create_dir_all(&current).unwrap();
+        assert!(!is_velopack_install(&current));
+        assert_eq!(resolve_data_root(&current), current);
+
+        let exe_portable = current.join("CapyFi.exe");
+        assert_eq!(
+            build_autostart_command(&exe_portable),
+            format!("\"{}\"", exe_portable.to_string_lossy())
+        );
+
+        let update_exe = root.join("Update.exe");
+        fs::write(&update_exe, "stub").unwrap();
+        assert!(is_velopack_install(&current));
+        let data_root = resolve_data_root(&current);
+        assert_eq!(data_root, root.join("data"));
+        assert_eq!(
+            build_autostart_command(&exe_portable),
+            format!(
+                "\"{}\" --processStart \"CapyFi.exe\"",
+                update_exe.to_string_lossy()
+            )
+        );
+
+        let bundled_cfg = current.join("config").join("profiles.yaml");
+        fs::create_dir_all(bundled_cfg.parent().unwrap()).unwrap();
+        fs::write(&bundled_cfg, "sample: true\n").unwrap();
+        let target_cfg = ensure_user_config(&current, &data_root);
+        assert_eq!(target_cfg, data_root.join("config").join("profiles.yaml"));
+        assert_eq!(fs::read_to_string(&target_cfg).unwrap(), "sample: true\n");
+
+        fs::write(&target_cfg, "sample: user_edited\n").unwrap();
+        let again = ensure_user_config(&current, &data_root);
+        assert_eq!(fs::read_to_string(&again).unwrap(), "sample: user_edited\n");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_config_load_labels_and_persistence() {
+        let dir = unique_temp_dir("config");
+        let cfg_path = dir.join("profiles.yaml");
+        let yaml = r#"
+global:
+  poll_interval_seconds: 0
+  min_cooldown_seconds: 10
+  max_backoff_seconds: 20
+  backoff_multiplier: 0.5
+  probe_timeout_seconds: 0.1
+  check_updates_on_startup: true
+  probe_endpoints:
+    primary:
+      url: "http://127.0.0.1/204"
+      expected_status: 204
+    fallback:
+      url: "http://127.0.0.1/txt"
+      expected_status: 200
+      expected_body: "ok"
+profiles:
+  hcmus_wifi:
+    enabled: true
+    display_name: "HCMUS Campus"
+    ssids:
+      - "HCMUS-Student"
+    portal_url: "http://10.232.0.1:8000/index.html"
+    strategy: "hcmus_wifi"
+    cooldown_seconds: 5
+  custom_wifi:
+    enabled: false
+    ssids:
+      - "Cafe-A"
+      - "Cafe-B"
+"#;
+        fs::write(&cfg_path, yaml).unwrap();
+
+        let cfg = load_config(&cfg_path).unwrap();
+        assert_eq!(cfg.global_cfg.poll_interval_seconds, 1);
+        assert_eq!(cfg.global_cfg.min_cooldown_seconds, 60);
+        assert_eq!(cfg.global_cfg.max_backoff_seconds, 60);
+        assert_eq!(cfg.global_cfg.backoff_multiplier, 1.0);
+        assert_eq!(cfg.global_cfg.probe_timeout_seconds, 0.5);
+
+        let hcmus = cfg.match_profile("  hcmus-student  ").unwrap();
+        assert_eq!(hcmus.menu_label(), "HCMUS Campus");
+        assert_eq!(hcmus.cooldown_seconds, 60);
+
+        let custom = cfg.match_profile("cafe-b").unwrap();
+        assert_eq!(custom.menu_label(), "Cafe-A / Cafe-B");
+        assert_eq!(custom.strategy, "custom_wifi");
+
+        persist_check_updates(&cfg_path, false).unwrap();
+        persist_profile_enabled(&cfg_path, "hcmus_wifi", false).unwrap();
+        let reloaded = load_config(&cfg_path).unwrap();
+        assert!(!reloaded.global_cfg.check_updates_on_startup);
+        assert!(!reloaded.match_profile("HCMUS-Student").unwrap().enabled);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_probe_detects_online_and_captive_redirect() {
+        let (base_online, h1) = spawn_http_server(1, |_, _| {
+            "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+        });
+        let probe = ConnectivityProbe::new(&make_global_cfg(
+            format!("{base_online}/generate_204"),
+            format!("{base_online}/fallback"),
+            PathBuf::from("logs/test.log"),
+        ));
+        let online_res = probe.check();
+        assert!(online_res.online);
+        assert!(!online_res.captive_detected);
+        assert_eq!(online_res.http_status, Some(204));
+        h1.join().unwrap();
+
+        let (base_captive, h2) = spawn_http_server(1, |_, _| {
+            "HTTP/1.1 302 Found\r\nLocation: http://186.186.0.1/login\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+        });
+        let captive_probe = ConnectivityProbe::new(&make_global_cfg(
+            format!("{base_captive}/generate_204"),
+            format!("{base_captive}/fallback"),
+            PathBuf::from("logs/test.log"),
+        ));
+        let captive_res = captive_probe.check();
+        assert!(!captive_res.online);
+        assert!(captive_res.captive_detected);
+        assert_eq!(
+            captive_res.redirect_url.as_deref(),
+            Some("http://186.186.0.1/login")
+        );
+        h2.join().unwrap();
+    }
+
+    #[test]
+    fn test_authenticate_hcmus_parity() {
+        let (base, handle) = spawn_http_server(2, |idx, req| {
+            let lowered = req.to_lowercase();
+            assert!(lowered.contains("post /custom/logon"));
+            assert!(lowered.contains("x-requested-with: xmlhttprequest"));
+            let body = if idx == 0 {
+                r#"{"clientState":"NOT_AUTHORIZED"}"#
+            } else {
+                r#"{"clientState":"AUTHORIZED"}"#
+            };
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+        });
+
+        let profile = ProfileConfig {
+            name: "hcmus_wifi".to_string(),
+            enabled: true,
+            display_name: None,
+            ssids: vec!["HCMUS-Student".to_string()],
+            portal_url: format!("{base}/index.html"),
+            strategy: "hcmus_wifi".to_string(),
+            cooldown_seconds: 60,
+            timeout_seconds: 5.0,
+            http: HttpProfileConfig {
+                method: "POST".to_string(),
+                submit_url: format!("{base}/custom/logon"),
+                logon_path: "/api/captiveportal/access/logon/".to_string(),
+                default_serial: String::new(),
+                countdown_seconds: 0.0,
+                extra_payload: HashMap::new(),
+            },
+        };
+
+        let rejected = authenticate_profile(&profile, None);
+        assert!(!rejected.success);
+        assert_eq!(rejected.http_status, Some(200));
+
+        let accepted = authenticate_profile(&profile, None);
+        assert!(accepted.success);
+        assert_eq!(accepted.http_status, Some(200));
+
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn test_service_run_cycle_state_machine() {
+        let dir = unique_temp_dir("service");
+        let log_path = dir.join("service.log");
+        let auth_hits = Arc::new(AtomicUsize::new(0));
+        let auth_hits_clone = Arc::clone(&auth_hits);
+
+        let (base, handle) = spawn_http_server(6, move |_, req| {
+            if req.starts_with("POST /logon") {
+                auth_hits_clone.fetch_add(1, Ordering::SeqCst);
+                let body = r#"{"clientState":"AUTHORIZED"}"#;
+                return format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+            if req.starts_with("GET /probe") {
+                if auth_hits_clone.load(Ordering::SeqCst) == 0 {
+                    return "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1/portal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string();
+                }
+                return "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    .to_string();
+            }
+            "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+        });
+
+        let cfg = AppConfig {
+            global_cfg: make_global_cfg(
+                format!("{base}/probe"),
+                format!("{base}/fallback"),
+                log_path.clone(),
+            ),
+            profiles: vec![ProfileConfig {
+                name: "hcmus_wifi".to_string(),
+                enabled: false,
+                display_name: None,
+                ssids: vec!["HCMUS-Student".to_string()],
+                portal_url: format!("{base}/index.html"),
+                strategy: "hcmus_wifi".to_string(),
+                cooldown_seconds: 60,
+                timeout_seconds: 5.0,
+                http: HttpProfileConfig {
+                    method: "POST".to_string(),
+                    submit_url: format!("{base}/logon"),
+                    logon_path: String::new(),
+                    default_serial: String::new(),
+                    countdown_seconds: 0.0,
+                    extra_payload: HashMap::new(),
+                },
+            }],
+        };
+
+        let logger = Arc::new(RotatingLogger::new(log_path.clone(), 1_048_576, 1));
+        let service = CapyFiService::with_ssid_provider(
+            cfg,
+            logger,
+            Arc::new(|| Some("HCMUS-Student".to_string())),
+        );
+
+        let paused = service.run_cycle("tray_poll");
+        assert_eq!(paused.status, "profile_paused");
+        assert_eq!(auth_hits.load(Ordering::SeqCst), 0);
+
+        assert!(service.toggle_profile("hcmus_wifi"));
+        let reconnected = service.run_cycle("tray_poll");
+        assert_eq!(reconnected.status, "reconnected");
+        assert_eq!(auth_hits.load(Ordering::SeqCst), 1);
+
+        let online_1 = service.run_cycle("tray_poll");
+        let online_2 = service.run_cycle("tray_poll");
+        assert_eq!(online_1.status, "online");
+        assert_eq!(online_2.status, "online");
+
+        handle.join().unwrap();
+
+        let log_content = fs::read_to_string(&log_path).unwrap();
+        let online_log_count = log_content
+            .lines()
+            .filter(|line| line.contains(r#""outcome":"online""#))
+            .count();
+        assert_eq!(online_log_count, 1);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_ktx_awing_campaign_ajax_flow() {
+        let (base, handle) = spawn_http_server(3, |_, req| {
+            let body = if req.starts_with("POST /Home/VerifyUrl") {
+                r#"{"token":"tok1","captiveContext":{"customer":{"name":"tester"}}}"#.to_string()
+            } else if req.starts_with("POST /Content/GetCustomer") {
+                r#"{"token":"tok2","captiveContext":{"customer":{"name":"tester"}}}"#.to_string()
+            } else if req.starts_with("POST /Content/GetCampaignHtml") {
+                r#"{"captiveContext":{"contentAuthenForm":"<form method='post' action='/submit'><input type='hidden' name='username' value='u_awing'><input type='hidden' name='password' value='p_awing'></form>"}}"#.to_string()
+            } else {
+                String::new()
+            };
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+        });
+
+        let agent = ureq::config::Config::builder()
+            .http_status_as_error(false)
+            .build()
+            .new_agent();
+        let page_url = format!("{base}/login?serial=AA:BB");
+        let form = fetch_awing_campaign_form(&agent, &page_url).unwrap();
+        assert_eq!(form.method, "POST");
+        assert_eq!(form.action_url, format!("{base}/submit"));
+        assert_eq!(
+            form.fields.get("username").map(String::as_str),
+            Some("u_awing")
+        );
+        assert_eq!(
+            form.fields.get("password").map(String::as_str),
+            Some("p_awing")
+        );
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn test_authenticate_ktx_awing_static_form_flow() {
+        let (base, handle) = spawn_http_server(2, |_, req| {
+            if req.starts_with("GET /login") {
+                let html = r#"<form method="post" action="/submit"><input type="hidden" name="token" value="abc123"></form>"#;
+                return format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
+                    html.len()
+                );
+            }
+            assert!(req.starts_with("POST /submit"));
+            assert!(req.contains("token=abc123"));
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_string()
+        });
+
+        let profile = ProfileConfig {
+            name: "ktx_awing".to_string(),
+            enabled: true,
+            display_name: None,
+            ssids: vec!["Free Wi-MESH - Rescue".to_string()],
+            portal_url: format!("{base}/login"),
+            strategy: "ktx_awing".to_string(),
+            cooldown_seconds: 60,
+            timeout_seconds: 5.0,
+            http: HttpProfileConfig {
+                method: "POST".to_string(),
+                submit_url: String::new(),
+                logon_path: String::new(),
+                default_serial: String::new(),
+                countdown_seconds: 0.0,
+                extra_payload: HashMap::new(),
+            },
+        };
+
+        let res = authenticate_profile(&profile, None);
+        assert!(res.success);
+        assert_eq!(res.http_status, Some(200));
+        handle.join().unwrap();
     }
 }

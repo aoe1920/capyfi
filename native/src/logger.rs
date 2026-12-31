@@ -27,6 +27,7 @@ struct LogEntry<'a> {
     outcome: Option<&'a str>,
 }
 
+#[derive(Default)]
 pub struct LogFields<'a> {
     pub ssid: Option<&'a str>,
     pub profile: Option<&'a str>,
@@ -35,20 +36,6 @@ pub struct LogFields<'a> {
     pub recovery_latency_ms: Option<f64>,
     pub mode: Option<&'a str>,
     pub outcome: Option<&'a str>,
-}
-
-impl<'a> Default for LogFields<'a> {
-    fn default() -> Self {
-        Self {
-            ssid: None,
-            profile: None,
-            trigger_reason: None,
-            http_status: None,
-            recovery_latency_ms: None,
-            mode: None,
-            outcome: None,
-        }
-    }
 }
 
 pub struct RotatingLogger {
@@ -82,7 +69,9 @@ impl RotatingLogger {
             profile: fields.profile,
             trigger_reason: fields.trigger_reason,
             http_status: fields.http_status,
-            recovery_latency_ms: fields.recovery_latency_ms.map(|v| (v * 100.0).round() / 100.0),
+            recovery_latency_ms: fields
+                .recovery_latency_ms
+                .map(|v| (v * 100.0).round() / 100.0),
             mode: fields.mode,
             outcome: fields.outcome,
         };
@@ -92,7 +81,11 @@ impl RotatingLogger {
         line.push('\n');
 
         self.rotate_if_needed(line.len() as u64);
-        if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&self.path) {
+        if let Ok(mut file) = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)
+        {
             let _ = file.write_all(line.as_bytes());
         }
     }

@@ -4,7 +4,7 @@
 
 # CapyFi
 
-A lightweight **Rust native** utility that auto-reconnects expired captive portal Wi-Fi sessions on Windows 11 (with a Python fallback and Android Termux companion).
+A lightweight **Rust native** utility that auto-reconnects expired captive portal Wi-Fi sessions on Windows 11.
 
 <br />
 
@@ -24,21 +24,21 @@ A lightweight **Rust native** utility that auto-reconnects expired captive porta
 
 ## Features
 
-- **Native Rust Windows app (`native/`):** Single executable with embedded Capybara icons (Control Panel, Start Menu, Desktop, Task Manager, Tray, first-run notification), no runtime required.
-- **1-click Velopack installer:** Installs cleanly per-user into `%LocalAppData%\CapyFi\` (~3.3 MB installed) with automatic Start Menu/Desktop shortcuts and uninstall support.
-- **Pure HTTP auto-reconnect:** Supports **HCMUS Wi-Fi** (`HCMUS-STUDENT` / `HCMUS-PUBLIC`, OPNsense AJAX logon) and **KTX Awing** (`Free Wi-MESH - Rescue`, `VerifyUrl → GetCustomer → frmLogin`) without browser clicks.
-- **Probe-first & game-friendly:** Skips `netsh` while online to prevent Windows 11 Location indicator flashes, resets backoff when online, retries `post_probe` up to 3 times after submit, and suppresses duplicate status logs.
-- **Compact system tray menu:** Left-click to reconnect immediately; right-click to pause, toggle Wi-Fi profiles, open logs/config/folder, and toggle GitHub update checks.
+- **Native Rust Windows app (`native/`):** Single executable with embedded Capybara icons, unified `ureq` + `rustls` HTTP stack, Win32 Native Wifi API (`wlanapi.dll`), and no external runtime required.
+- **1-click Velopack installer & in-app updates:** Installs per-user into `%LocalAppData%\CapyFi\` with persistent user data separated under `%LocalAppData%\CapyFi\data\`. Supports Velopack in-app updates with download percentage progress and manual update checks.
+- **Pure HTTP auto-reconnect:** Supports **HCMUS Wi-Fi** (`HCMUS-STUDENT` / `HCMUS-PUBLIC`, OPNsense AJAX logon) and **KTX Awing** (`Free Wi-MESH - Rescue`, `VerifyUrl → GetCustomer → GetCampaignHtml → frmLogin`) without browser clicks.
+- **Probe-first & game-friendly:** Skips Wi-Fi SSID queries while online to prevent Windows 11 Location indicator flashes, uses an event-driven `GetMessageW` tray loop (0% idle CPU), resets backoff when online, retries `post_probe` up to 3 times after submit, and suppresses duplicate status logs.
+- **System tray controls:** Left-click to toggle pause/resume (reconnect immediately on resume); right-click to reconnect now, pause, toggle and persist Wi-Fi profiles, toggle **Khởi động cùng Windows**, open logs/config/install folder, and check or toggle GitHub/Velopack updates.
 - **First-run guidance:** Displays a Windows notification reminding users to open `^` on the Windows 11 taskbar if the tray icon is hidden.
-- **Python fallback & Android companion:** Legacy Python implementation (`v0.1.1`) remains at the repo root alongside `scripts/termux_setup.sh` for Termux + MacroDroid webhook usage.
 
 ## Architecture & Releases
 
-- `native/` — Primary Windows 11 app (`Rust`, `reqwest`, `scraper`, `tray-icon`, `velopack`, `winresource`).
-- `config/profiles.yaml` — Shared Wi-Fi profile, probe, cooldown, and update-check configuration.
-- `assets/` — Capybara tray PNGs and multi-size `portal_keeper.ico`.
-- `.github/workflows/ci.yml` — Automated Rust (`cargo test --locked`) and Python (`pytest`) checks on Windows.
-- `.github/workflows/release.yml` — Automated release pipeline triggered by pushing tag `v*.*.*` (`cargo test` → `cargo build --release` → `vpk pack --runtime win-x64` → `SHA256SUMS.txt` → GitHub Release with structured notes).
+- `native/` — Windows 11 app (`Rust`, `ureq`, `scraper`, `serde_yml`, `tray-icon`, `velopack`, `windows-sys`, `winresource`).
+- `config/profiles.yaml` — Wi-Fi profile, display label, probe, cooldown, and update-check configuration.
+- `assets/` — Capybara tray PNGs and multi-size `capyfi.ico`.
+- `scripts/build_native.ps1` — Local release build and Velopack packaging script.
+- `.github/workflows/ci.yml` — Automated `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` on Windows.
+- `.github/workflows/release.yml` — Automated release pipeline triggered by pushing tag `v*.*.*` (`cargo test` → `cargo build --release` → `vpk pack --runtime win-x64` → `SHA256SUMS.txt` → GitHub Release).
 
 ```powershell
 git tag v0.2.3

@@ -55,11 +55,14 @@ impl RateLimiter {
 
     pub fn record_success(&mut self, profile_name: &str) {
         let now = Instant::now();
-        let entry = self.states.entry(profile_name.to_string()).or_insert(ProfileRateState {
-            last_attempt: None,
-            consecutive_failures: 0,
-            next_allowed: None,
-        });
+        let entry = self
+            .states
+            .entry(profile_name.to_string())
+            .or_insert(ProfileRateState {
+                last_attempt: None,
+                consecutive_failures: 0,
+                next_allowed: None,
+            });
         entry.last_attempt = Some(now);
         entry.consecutive_failures = 0;
         entry.next_allowed = Some(now + Duration::from_secs_f64(self.min_cooldown));
@@ -67,18 +70,24 @@ impl RateLimiter {
 
     pub fn record_failure(&mut self, profile_name: &str, cooldown_override: Option<u64>) -> f64 {
         let now = Instant::now();
-        let entry = self.states.entry(profile_name.to_string()).or_insert(ProfileRateState {
-            last_attempt: None,
-            consecutive_failures: 0,
-            next_allowed: None,
-        });
+        let entry = self
+            .states
+            .entry(profile_name.to_string())
+            .or_insert(ProfileRateState {
+                last_attempt: None,
+                consecutive_failures: 0,
+                next_allowed: None,
+            });
         entry.last_attempt = Some(now);
         entry.consecutive_failures = entry.consecutive_failures.saturating_add(1);
         let base = cooldown_override
             .map(|c| (c as f64).max(self.min_cooldown))
             .unwrap_or(self.min_cooldown);
-        let delay = (base * self.multiplier.powi((entry.consecutive_failures - 1) as i32))
-            .min(self.max_backoff);
+        let delay = (base
+            * self
+                .multiplier
+                .powi((entry.consecutive_failures - 1) as i32))
+        .min(self.max_backoff);
         entry.next_allowed = Some(now + Duration::from_secs_f64(delay));
         delay
     }

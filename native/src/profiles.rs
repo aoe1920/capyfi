@@ -1,14 +1,13 @@
 use crate::config::ProfileConfig;
 use crate::probe::extract_html_redirect;
 use regex::Regex;
-use reqwest::blocking::Client;
-use reqwest::header::{HeaderMap, HeaderValue, REFERER};
 use scraper::{Html, Selector};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::thread;
 use std::time::Duration;
+use ureq::{Agent, ResponseExt};
 use url::Url;
 
 #[derive(Debug, Clone)]
@@ -203,20 +202,20 @@ pub fn parse_html_form(html: &str, base_url: &str) -> Option<ParsedForm> {
     })
 }
 
-pub fn authenticate_profile(
-    profile: &ProfileConfig,
-    redirect_url: Option<&str>,
-) -> AuthResult {
-    let client = Client::builder()
-        .timeout(Duration::from_secs_f64(profile.timeout_seconds))
-        .cookie_store(true)
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) CapyFi/0.2")
-        .build()
-        .unwrap_or_else(|_| Client::new());
+pub fn authenticate_profile(profile: &ProfileConfig, redirect_url: Option<&str>) -> AuthResult {
+    let config = ureq::config::Config::builder()
+        .timeout_global(Some(Duration::from_secs_f64(profile.timeout_seconds)))
+        .http_status_as_error(false)
+        .user_agent(format!(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CapyFi/{}",
+            crate::updater::APP_VERSION
+        ))
+        .build();
+    let agent = config.new_agent();
 
     match profile.strategy.as_str() {
-        "hcmus_wifi" => authenticate_hcmus(&client, profile, redirect_url),
-        "ktx_awing" => authenticate_ktx_awing(&client, profile, redirect_url),
+        "hcmus_wifi" => authenticate_hcmus(&agent, profile, redirect_url),
+        "ktx_awing" => authenticate_ktx_awing(&agent, profile, redirect_url),
         other => AuthResult {
             success: false,
             mode: "http",
@@ -233,29 +232,48 @@ fn resolve_target_url(profile: &ProfileConfig, redirect_url: Option<&str>) -> St
     profile.portal_url.clone()
 }
 
-fn authenticate_hcmus(
-    client: &Client,
-    profile: &ProfileConfig,
-    redirect_url: Option<&str>,
-) -> AuthResult {
-    let target = resolve_target_url(profile, redirect_url);
-    let Ok(parsed) = Url::parse(&target) else {
-        return AuthResult {
-            success: false,
-            mode: "http",
-            http_status: None,
-            detail: format!("Invalid HCMUS portal URL: {target}"),
-        };
-    };
+fn resolve_hcmus_logon_url(profile: &ProfileConfig, target_url: &str) -> Result<String, String> {
+    let configured = profile.http.submit_url.trim();
+    if !configured.is_empty() {
+        return Ok(configured.to_string());
+    }
+    let parsed =
+        Url::parse(target_url).map_err(|_| format!("Invalid HCMUS portal URL: {target_url}"))?;
     let logon_path = if profile.http.logon_path.is_empty() {
         "/api/captiveportal/access/logon/"
     } else {
         profile.http.logon_path.as_str()
     };
-    let logon_url = parsed
-        .join(logon_path)
+    let origin = match parsed.host_str() {
+        Some(host) => match parsed.port() {
+            Some(port) => format!("{}://{host}:{port}", parsed.scheme()),
+            None => format!("{}://{host}", parsed.scheme()),
+        },
+        None => return Ok(target_url.to_string()),
+    };
+    Url::parse(&origin)
+        .and_then(|u| u.join(logon_path))
         .map(|u| u.to_string())
-        .unwrap_or_else(|_| target.clone());
+        .map_err(|e| format!("Invalid HCMUS logon URL: {e}"))
+}
+
+fn authenticate_hcmus(
+    agent: &Agent,
+    profile: &ProfileConfig,
+    redirect_url: Option<&str>,
+) -> AuthResult {
+    let target = resolve_target_url(profile, redirect_url);
+    let logon_url = match resolve_hcmus_logon_url(profile, &target) {
+        Ok(url) => url,
+        Err(detail) => {
+            return AuthResult {
+                success: false,
+                mode: "http",
+                http_status: None,
+                detail,
+            };
+        }
+    };
 
     let mut form: HashMap<String, String> = HashMap::new();
     form.insert("user".to_string(), String::new());
@@ -264,12 +282,15 @@ fn authenticate_hcmus(
         form.insert(k.clone(), v.clone());
     }
 
-    let mut headers = HeaderMap::new();
-    if let Ok(val) = HeaderValue::from_str(&target) {
-        headers.insert(REFERER, val);
-    }
+    let form_pairs: Vec<(&str, &str)> =
+        form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
 
-    let resp = match client.post(&logon_url).headers(headers).form(&form).send() {
+    let mut resp = match agent
+        .post(&logon_url)
+        .header("Referer", &target)
+        .header("X-Requested-With", "XMLHttpRequest")
+        .send_form(form_pairs)
+    {
         Ok(r) => r,
         Err(err) => {
             return AuthResult {
@@ -282,30 +303,28 @@ fn authenticate_hcmus(
     };
 
     let status = resp.status().as_u16();
-    let body = resp.text().unwrap_or_default();
-    if status >= 400 {
+    let body = resp.body_mut().read_to_string().unwrap_or_default();
+    let client_state = serde_json::from_str::<Value>(&body)
+        .ok()
+        .and_then(|v| v.get("clientState")?.as_str().map(|s| s.to_uppercase()));
+
+    if status == 200 && client_state.as_deref() == Some("AUTHORIZED") {
         return AuthResult {
-            success: false,
+            success: true,
             mode: "http",
             http_status: Some(status),
-            detail: format!("HCMUS logon HTTP {status}"),
+            detail: format!("OPNsense clientState=AUTHORIZED via {logon_url}"),
         };
     }
 
-    let authorized = serde_json::from_str::<Value>(&body)
-        .ok()
-        .and_then(|v| v.get("clientState")?.as_str().map(|s| s == "AUTHORIZED"))
-        .unwrap_or(false);
-
     AuthResult {
-        success: authorized || status == 200,
+        success: false,
         mode: "http",
         http_status: Some(status),
-        detail: if authorized {
-            format!("HCMUS authorized via {logon_url}")
-        } else {
-            format!("HCMUS logon returned HTTP {status}")
-        },
+        detail: format!(
+            "OPNsense logon returned HTTP {status}, clientState={}",
+            client_state.as_deref().unwrap_or("None")
+        ),
     }
 }
 
@@ -330,31 +349,27 @@ fn extract_authen_form(dto: &Value, page_url: &str) -> Option<ParsedForm> {
     None
 }
 
-fn fetch_awing_campaign_form(client: &Client, page_url: &str) -> Result<ParsedForm, String> {
+pub fn fetch_awing_campaign_form(agent: &Agent, page_url: &str) -> Result<ParsedForm, String> {
     let parsed = Url::parse(page_url).map_err(|e| format!("Invalid Awing URL: {e}"))?;
     let host = parsed.host_str().ok_or("Missing Awing host")?;
-    let origin = format!("{}://{}", parsed.scheme(), host);
-
-    let mut headers = HeaderMap::new();
-    if let Ok(val) = HeaderValue::from_str(page_url) {
-        headers.insert(REFERER, val);
-    }
-    headers.insert(
-        "X-Requested-With",
-        HeaderValue::from_static("XMLHttpRequest"),
-    );
+    let origin = match parsed.port() {
+        Some(port) => format!("{}://{host}:{port}", parsed.scheme()),
+        None => format!("{}://{host}", parsed.scheme()),
+    };
 
     let verify_url = format!("{origin}/Home/VerifyUrl");
-    let verify_resp = client
+    let mut verify_resp = agent
         .post(&verify_url)
-        .headers(headers.clone())
-        .send()
+        .header("Referer", page_url)
+        .header("X-Requested-With", "XMLHttpRequest")
+        .send_empty()
         .map_err(|e| format!("VerifyUrl failed: {e}"))?;
     if !verify_resp.status().is_success() {
         return Err(format!("VerifyUrl HTTP {}", verify_resp.status().as_u16()));
     }
     let dto: Value = verify_resp
-        .json()
+        .body_mut()
+        .read_json()
         .map_err(|e| format!("VerifyUrl non-JSON: {e}"))?;
 
     let mut captive_dto = serde_json::json!({
@@ -367,19 +382,18 @@ fn fetch_awing_campaign_form(client: &Client, page_url: &str) -> Result<ParsedFo
     }
 
     let customer_url = format!("{origin}/Content/GetCustomer");
-    if let Ok(cust_resp) = client
+    if let Ok(mut cust_resp) = agent
         .post(&customer_url)
-        .headers(headers.clone())
-        .json(&captive_dto)
-        .send()
+        .header("Referer", page_url)
+        .header("X-Requested-With", "XMLHttpRequest")
+        .send_json(&captive_dto)
     {
         if cust_resp.status().is_success() {
-            if let Ok(cust_dto) = cust_resp.json::<Value>() {
+            if let Ok(cust_dto) = cust_resp.body_mut().read_json::<Value>() {
                 if cust_dto.get("captiveContext").is_some() {
-                    let token = cust_dto
-                        .get("token")
-                        .cloned()
-                        .unwrap_or_else(|| captive_dto.get("token").cloned().unwrap_or(Value::Null));
+                    let token = cust_dto.get("token").cloned().unwrap_or_else(|| {
+                        captive_dto.get("token").cloned().unwrap_or(Value::Null)
+                    });
                     captive_dto = serde_json::json!({
                         "token": token,
                         "captiveContext": cust_dto.get("captiveContext").cloned().unwrap_or(Value::Null),
@@ -403,11 +417,11 @@ fn fetch_awing_campaign_form(client: &Client, page_url: &str) -> Result<ParsedFo
         "customer": customer,
     });
     let campaign_url = format!("{origin}/Content/GetCampaignHtml");
-    let camp_resp = client
+    let mut camp_resp = agent
         .post(&campaign_url)
-        .headers(headers)
-        .json(&campaign_payload)
-        .send()
+        .header("Referer", page_url)
+        .header("X-Requested-With", "XMLHttpRequest")
+        .send_json(&campaign_payload)
         .map_err(|e| format!("GetCampaignHtml failed: {e}"))?;
     if !camp_resp.status().is_success() {
         return Err(format!(
@@ -416,14 +430,15 @@ fn fetch_awing_campaign_form(client: &Client, page_url: &str) -> Result<ParsedFo
         ));
     }
     let camp_dto: Value = camp_resp
-        .json()
+        .body_mut()
+        .read_json()
         .map_err(|e| format!("GetCampaignHtml non-JSON: {e}"))?;
     extract_authen_form(&camp_dto, page_url)
         .ok_or_else(|| "No <form> found in contentAuthenForm or loginHtml".to_string())
 }
 
 fn authenticate_ktx_awing(
-    client: &Client,
+    agent: &Agent,
     profile: &ProfileConfig,
     redirect_url: Option<&str>,
 ) -> AuthResult {
@@ -438,7 +453,7 @@ fn authenticate_ktx_awing(
     let mut final_status = 0u16;
 
     for _ in 0..4 {
-        let resp = match client.get(&current_url).send() {
+        let mut resp = match agent.get(&current_url).call() {
             Ok(r) => r,
             Err(err) => {
                 return AuthResult {
@@ -450,7 +465,7 @@ fn authenticate_ktx_awing(
             }
         };
         final_status = resp.status().as_u16();
-        final_url = resp.url().to_string();
+        final_url = resp.get_uri().to_string();
         if final_status >= 400 {
             return AuthResult {
                 success: false,
@@ -459,7 +474,7 @@ fn authenticate_ktx_awing(
                 detail: format!("GET returned HTTP {final_status}"),
             };
         }
-        final_body = resp.text().unwrap_or_default();
+        final_body = resp.body_mut().read_to_string().unwrap_or_default();
         let mut next = extract_html_redirect(&final_body, &final_url);
         if next.is_none() && !final_url.to_lowercase().contains("awingconnect.vn") {
             next = extract_awing_redirect_url(&final_body, &final_url, default_serial);
@@ -473,7 +488,7 @@ fn authenticate_ktx_awing(
     let mut form = parse_html_form(&final_body, &final_url);
     let mut ajax_err: Option<String> = None;
     if form.is_none() && final_url.to_lowercase().contains("awingconnect.vn") {
-        match fetch_awing_campaign_form(client, &final_url) {
+        match fetch_awing_campaign_form(agent, &final_url) {
             Ok(parsed) => form = Some(parsed),
             Err(err) => ajax_err = Some(err),
         }
@@ -512,20 +527,22 @@ fn authenticate_ktx_awing(
         parsed_form.method
     };
 
-    let req = if method == "GET" {
-        client.get(&submit_url).query(&parsed_form.fields)
+    let pairs: Vec<(&str, &str)> = parsed_form
+        .fields
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+
+    let result = if method == "GET" {
+        agent.get(&submit_url).query_pairs(pairs).call()
     } else {
-        let mut headers = HeaderMap::new();
-        if let Ok(val) = HeaderValue::from_str(&final_url) {
-            headers.insert(REFERER, val);
-        }
-        client
+        agent
             .post(&submit_url)
-            .headers(headers)
-            .form(&parsed_form.fields)
+            .header("Referer", &final_url)
+            .send_form(pairs)
     };
 
-    match req.send() {
+    match result {
         Ok(resp) => {
             let status = resp.status().as_u16();
             AuthResult {

@@ -80,7 +80,7 @@ jobs:
           Copy-Item -Force "native\target\release\capyfi.exe" "$stage\CapyFi.exe"
           Copy-Item -Recurse -Force "config" $stage
           New-Item -ItemType Directory -Force -Path "$stage\assets" | Out-Null
-          Copy-Item -Force "assets\portal_keeper.ico" "$stage\assets"
+          Copy-Item -Force "assets\capyfi.ico" "$stage\assets"
           New-Item -ItemType Directory -Force -Path "$stage\logs" | Out-Null
 
       - name: Package with Velopack
@@ -99,7 +99,7 @@ jobs:
             --packTitle "CapyFi" `
             --packAuthors "aoe1920" `
             --runtime "win-x64" `
-            --icon "assets\portal_keeper.ico" `
+            --icon "assets\capyfi.ico" `
             --outputDir $out
 
       - name: Generate SHA256 checksums
