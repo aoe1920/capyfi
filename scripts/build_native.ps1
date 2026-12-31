@@ -1,6 +1,6 @@
 param(
     [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path,
-    [string]$Version = "0.2.1"
+    [string]$Version = "0.2.2"
 )
 
 $ErrorActionPreference = "Stop"
@@ -24,7 +24,7 @@ if (-not (Test-Path $VpkExe)) {
 }
 
 $NativeDir = Join-Path $ProjectRoot "native"
-$StageDir = Join-Path $ProjectRoot "dist\PortalKeeperNative"
+$StageDir = Join-Path $ProjectRoot "dist\CapyFi"
 $OutDir = Join-Path $ProjectRoot "dist\velopack"
 
 Set-Location $NativeDir
@@ -37,7 +37,7 @@ if (Test-Path $StageDir) {
     Remove-Item -Recurse -Force $StageDir
 }
 New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
-Copy-Item -Force (Join-Path $NativeDir "target\release\portal-keeper.exe") (Join-Path $StageDir "PortalKeeper.exe")
+Copy-Item -Force (Join-Path $NativeDir "target\release\capyfi.exe") (Join-Path $StageDir "CapyFi.exe")
 Copy-Item -Recurse -Force (Join-Path $ProjectRoot "config") $StageDir
 New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "assets") | Out-Null
 Copy-Item -Force (Join-Path $ProjectRoot "assets\portal_keeper.ico") (Join-Path $StageDir "assets")
@@ -50,11 +50,11 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 Set-Location $ProjectRoot
 & $VpkExe pack `
-    --packId "PortalKeeper" `
+    --packId "CapyFi" `
     --packVersion $Version `
     --packDir $StageDir `
-    --mainExe "PortalKeeper.exe" `
-    --packTitle "PortalKeeper" `
+    --mainExe "CapyFi.exe" `
+    --packTitle "CapyFi" `
     --packAuthors "aoe1920" `
     --runtime "win-x64" `
     --icon (Join-Path $ProjectRoot "assets\portal_keeper.ico") `

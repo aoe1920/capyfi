@@ -66,7 +66,7 @@ impl ConnectivityProbe {
         let client = Client::builder()
             .timeout(Duration::from_secs_f64(global_cfg.probe_timeout_seconds))
             .redirect(Policy::none())
-            .user_agent("PortalKeeper/0.2")
+            .user_agent("CapyFi/0.2")
             .build()
             .unwrap_or_else(|_| Client::new());
         Self {

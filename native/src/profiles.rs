@@ -210,7 +210,7 @@ pub fn authenticate_profile(
     let client = Client::builder()
         .timeout(Duration::from_secs_f64(profile.timeout_seconds))
         .cookie_store(true)
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) PortalKeeper/0.2")
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) CapyFi/0.2")
         .build()
         .unwrap_or_else(|_| Client::new());
 

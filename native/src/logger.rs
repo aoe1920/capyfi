@@ -76,7 +76,7 @@ impl RotatingLogger {
         let entry = LogEntry {
             timestamp: Local::now().format("%Y-%m-%dT%H:%M:%S%z").to_string(),
             level,
-            logger: "portal_keeper",
+            logger: "capyfi",
             message,
             ssid: fields.ssid,
             profile: fields.profile,

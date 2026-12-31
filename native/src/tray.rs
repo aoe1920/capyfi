@@ -103,9 +103,9 @@ impl UiState {
         let text = if !self.ssid.is_empty()
             && !matches!(self.status.as_str(), "no_wifi" | "idle" | "paused")
         {
-            format!("PortalKeeper · {base} · {}", self.ssid)
+            format!("CapyFi · {base} · {}", self.ssid)
         } else {
-            format!("PortalKeeper · {base}")
+            format!("CapyFi · {base}")
         };
         text.chars().take(120).collect()
     }
@@ -121,7 +121,7 @@ fn show_first_run_notification(marker_path: PathBuf) {
     let _ = fs::write(&marker_path, "shown");
 
     thread::spawn(|| unsafe {
-        let class_name = to_wide("PortalKeeperNotifyWindow");
+        let class_name = to_wide("CapyFiNotifyWindow");
         let hinstance = GetModuleHandleW(std::ptr::null());
         let wc = WNDCLASSW {
             style: 0,
@@ -160,8 +160,8 @@ fn show_first_run_notification(marker_path: PathBuf) {
         data.uFlags = NIF_ICON | NIF_TIP | NIF_INFO;
         data.hIcon = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION);
         data.dwInfoFlags = NIIF_INFO;
-        copy_utf16_fixed(&mut data.szTip, "PortalKeeper");
-        copy_utf16_fixed(&mut data.szInfoTitle, "PortalKeeper đang chạy nền");
+        copy_utf16_fixed(&mut data.szTip, "CapyFi");
+        copy_utf16_fixed(&mut data.szInfoTitle, "CapyFi đang chạy nền");
         copy_utf16_fixed(
             &mut data.szInfo,
             "Bấm biểu tượng ^ ở góc phải thanh tác vụ để mở menu hoặc kéo icon Capybara ra ngoài.",
@@ -289,7 +289,7 @@ pub fn run_tray(
 
     let tray_icon = TrayIconBuilder::new()
         .with_menu(Box::new(menu.clone()))
-        .with_tooltip("PortalKeeper")
+        .with_tooltip("CapyFi")
         .with_icon(icon_for_status("idle"))
         .with_menu_on_left_click(false)
         .build()

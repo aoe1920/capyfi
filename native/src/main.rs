@@ -68,10 +68,10 @@ fn main() {
         config.global_cfg.log_backup_count,
     ));
 
-    if !acquire_single_instance("Local\\PortalKeeperSingleInstance") {
+    if !acquire_single_instance("Local\\CapyFiSingleInstance") {
         logger.log(
             "WARNING",
-            "Another PortalKeeper instance is already running",
+            "Another CapyFi instance is already running",
             LogFields {
                 outcome: Some("locked"),
                 ..Default::default()

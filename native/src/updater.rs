@@ -4,8 +4,8 @@ use serde_json::Value;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-pub const APP_VERSION: &str = "0.2.1";
-pub const DEFAULT_UPDATE_REPO: &str = "aoe1920/portal-keeper";
+pub const APP_VERSION: &str = "0.2.2";
+pub const DEFAULT_UPDATE_REPO: &str = "aoe1920/capyfi";
 
 #[derive(Debug, Clone)]
 pub struct UpdateInfo {
@@ -41,7 +41,7 @@ pub fn is_newer_version(current: &str, candidate: &str) -> bool {
 pub fn check_latest_release(current_version: &str) -> Option<UpdateInfo> {
     let client = Client::builder()
         .timeout(Duration::from_secs(4))
-        .user_agent(format!("PortalKeeper/{current_version}"))
+        .user_agent(format!("CapyFi/{current_version}"))
         .build()
         .ok()?;
     let api_url = format!("https://api.github.com/repos/{DEFAULT_UPDATE_REPO}/releases/latest");
