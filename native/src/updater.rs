@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-pub const APP_VERSION: &str = "0.2.0";
+pub const APP_VERSION: &str = "0.2.1";
 pub const DEFAULT_UPDATE_REPO: &str = "aoe1920/portal-keeper";
 
 #[derive(Debug, Clone)]

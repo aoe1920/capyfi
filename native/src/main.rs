@@ -34,6 +34,8 @@ fn resolve_runtime_path(raw: &Path, app_root: &Path) -> PathBuf {
 }
 
 fn main() {
+    velopack::VelopackApp::build().run();
+
     let args: Vec<String> = env::args().collect();
     let once_mode = args.iter().any(|a| a == "--once");
 
