@@ -237,7 +237,7 @@ fn show_first_run_notification(marker_path: PathBuf) {
     let _ = fs::write(&marker_path, "shown");
     show_notification(
         "CapyFi đang hoạt động".to_string(),
-        "Biểu tượng CapyFi đã sẵn sàng trong khay hệ thống (System Tray).".to_string(),
+        "Biểu tượng CapyFi đã sẵn sàng trong khay hệ thống.".to_string(),
     );
 }
 
