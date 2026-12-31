@@ -154,6 +154,42 @@ mod tests {
         dir
     }
 
+    fn read_http_request(stream: &mut std::net::TcpStream) -> String {
+        let mut data = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let mut header_end: Option<usize> = None;
+        let mut content_length: usize = 0;
+
+        loop {
+            let n = match stream.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => n,
+            };
+            data.extend_from_slice(&chunk[..n]);
+            if header_end.is_none() {
+                if let Some(pos) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                    header_end = Some(pos + 4);
+                    let headers = String::from_utf8_lossy(&data[..pos]);
+                    for line in headers.lines() {
+                        if let Some(val) = line
+                            .split_once(':')
+                            .filter(|(k, _)| k.trim().eq_ignore_ascii_case("content-length"))
+                            .map(|(_, v)| v.trim())
+                        {
+                            content_length = val.parse::<usize>().unwrap_or(0);
+                        }
+                    }
+                }
+            }
+            if let Some(end) = header_end {
+                if data.len() >= end + content_length {
+                    break;
+                }
+            }
+        }
+        String::from_utf8_lossy(&data).to_string()
+    }
+
     fn spawn_http_server<F>(max_requests: usize, handler: F) -> (String, thread::JoinHandle<()>)
     where
         F: Fn(usize, &str) -> String + Send + 'static,
@@ -165,9 +201,7 @@ mod tests {
                 let Ok((mut stream, _)) = listener.accept() else {
                     break;
                 };
-                let mut buf = [0u8; 4096];
-                let n = stream.read(&mut buf).unwrap_or(0);
-                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let req = read_http_request(&mut stream);
                 let resp = handler(idx, &req);
                 let _ = stream.write_all(resp.as_bytes());
                 let _ = stream.flush();
