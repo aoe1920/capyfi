@@ -124,19 +124,20 @@ class TrayController:
 
     def _status_label(self) -> str:
         text = STATUS_LABELS.get(self._last_status, self._last_status)
-        if self._last_ssid and self._last_status not in ("no_wifi", "idle", "paused"):
-            return f"{text} · {self._last_ssid}"
+        if self._last_checked != "Chưa kiểm tra":
+            return f"{text} · {self._last_checked}"
         return text
 
     def _tooltip_text(self) -> str:
-        summary = f"PortalKeeper · {self._status_label()}"
+        text = STATUS_LABELS.get(self._last_status, self._last_status)
+        if self._last_ssid and self._last_status not in ("no_wifi", "idle", "paused"):
+            summary = f"PortalKeeper · {text} · {self._last_ssid}"
+        else:
+            summary = f"PortalKeeper · {text}"
         return summary[:120]
 
-    def _last_checked_label(self) -> str:
-        return f"Cập nhật lúc: {self._last_checked}"
-
     def _pause_toggle_label(self) -> str:
-        return "Tiếp tục giám sát" if self._paused else "Tạm dừng giám sát"
+        return "Tiếp tục" if self._paused else "Tạm dừng"
 
     def _refresh_visual(self) -> None:
         if self._icon is None:
@@ -259,7 +260,7 @@ class TrayController:
 
     def _update_item_label(self) -> str:
         if self._available_update is not None:
-            return f"Có bản mới v{self._available_update.latest_version} (mở tải)"
+            return f"⬆ Tải bản v{self._available_update.latest_version}"
         return ""
 
     def _has_update(self) -> bool:
@@ -278,10 +279,10 @@ class TrayController:
             )
             for profile in self._service.config.profiles
         ]
-        tools_menu = pystray.Menu(
-            pystray.MenuItem("Mở nhật ký (auto_wifi.log)", self._on_open_log),
-            pystray.MenuItem("Mở cấu hình (profiles.yaml)", self._on_open_config),
-            pystray.MenuItem("Mở thư mục PortalKeeper", self._on_open_folder),
+        more_menu = pystray.Menu(
+            pystray.MenuItem("Nhật ký", self._on_open_log),
+            pystray.MenuItem("Cấu hình", self._on_open_config),
+            pystray.MenuItem("Thư mục cài", self._on_open_folder),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(
                 "Tự kiểm tra cập nhật",
@@ -289,11 +290,10 @@ class TrayController:
                 checked=lambda item: self._check_updates,
             ),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem(f"PortalKeeper v{APP_VERSION} · © 2027 aoe1920", None, enabled=False),
+            pystray.MenuItem(f"v{APP_VERSION} · © 2027 aoe1920", None, enabled=False),
         )
         return pystray.Menu(
             pystray.MenuItem(lambda item: self._status_label(), None, enabled=False),
-            pystray.MenuItem(lambda item: self._last_checked_label(), None, enabled=False),
             pystray.MenuItem(
                 lambda item: self._update_item_label(),
                 self._on_open_update,
@@ -303,8 +303,8 @@ class TrayController:
             pystray.MenuItem("Kết nối lại ngay", self._on_reconnect, default=True),
             pystray.MenuItem(lambda item: self._pause_toggle_label(), self._on_toggle_pause),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Mạng Wi-Fi quản lý", pystray.Menu(*profile_items)),
-            pystray.MenuItem("Cấu hình & Nhật ký", tools_menu),
+            pystray.MenuItem("Mạng Wi-Fi", pystray.Menu(*profile_items)),
+            pystray.MenuItem("Khác", more_menu),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Thoát", self._on_quit),
         )

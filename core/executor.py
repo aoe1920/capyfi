@@ -19,8 +19,26 @@ class ExecutionReport:
 
 
 class DualModeExecutor:
-    def __init__(self, probe: ConnectivityProbe) -> None:
+    def __init__(
+        self,
+        probe: ConnectivityProbe,
+        *,
+        post_submit_retries: int = 3,
+        post_submit_delay_seconds: float = 1.0,
+    ) -> None:
         self._probe = probe
+        self._post_submit_retries = max(1, int(post_submit_retries))
+        self._post_submit_delay_seconds = max(0.0, float(post_submit_delay_seconds))
+
+    def _verify_online(self) -> ProbeResult:
+        last_probe = self._probe.check()
+        for _ in range(self._post_submit_retries - 1):
+            if last_probe.online:
+                return last_probe
+            if self._post_submit_delay_seconds > 0:
+                time.sleep(self._post_submit_delay_seconds)
+            last_probe = self._probe.check()
+        return last_probe
 
     def execute(
         self,
@@ -59,7 +77,7 @@ class DualModeExecutor:
                         post_probe=None,
                         recovery_latency_ms=elapsed_ms,
                     )
-                post_probe = self._probe.check()
+                post_probe = self._verify_online()
                 if post_probe.online:
                     elapsed_ms = (time.perf_counter() - started) * 1000.0
                     return ExecutionReport(
@@ -81,7 +99,7 @@ class DualModeExecutor:
                         post_probe=None,
                         recovery_latency_ms=elapsed_ms,
                     )
-                post_probe = self._probe.check()
+                post_probe = self._verify_online()
                 elapsed_ms = (time.perf_counter() - started) * 1000.0
                 return ExecutionReport(
                     verified_online=post_probe.online,
@@ -89,12 +107,13 @@ class DualModeExecutor:
                     post_probe=post_probe,
                     recovery_latency_ms=elapsed_ms,
                 )
-            if http_result is not None and not http_result.success:
+            if http_result is not None:
+                http_tag = "http_info" if http_result.success else "http_error"
                 last_result = AuthResult(
                     success=False,
                     mode=browser_result.mode,
                     http_status=browser_result.http_status if browser_result.http_status is not None else http_result.http_status,
-                    detail=f"{browser_result.detail} | http_error: {http_result.detail}",
+                    detail=f"{browser_result.detail} | {http_tag}: {http_result.detail}",
                     redirect_url=http_result.redirect_url or browser_result.redirect_url,
                 )
             else:

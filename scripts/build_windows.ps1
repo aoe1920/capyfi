@@ -11,6 +11,15 @@ if (-not (Test-Path $PythonExe)) {
     $PythonExe = (Get-Command python).Source
 }
 
+$BuildDir = Join-Path $ProjectRoot "build"
+$DistDir = Join-Path $ProjectRoot "dist\PortalKeeper"
+if (Test-Path $BuildDir) {
+    Remove-Item -Recurse -Force $BuildDir
+}
+if (Test-Path $DistDir) {
+    Remove-Item -Recurse -Force $DistDir
+}
+
 & $PythonExe -m PyInstaller `
     --noconfirm `
     --clean `
@@ -19,12 +28,15 @@ if (-not (Test-Path $PythonExe)) {
     --name PortalKeeper `
     --icon "assets\portal_keeper.ico" `
     --exclude-module playwright `
+    --exclude-module numpy `
     --hidden-import pystray._win32 `
     --hidden-import PIL._tkinter_finder `
     main.py
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}
 
-$DistDir = Join-Path $ProjectRoot "dist\PortalKeeper"
-Copy-Item -Recurse -Force (Join-Path $ProjectRoot "config") (Join-Path $DistDir "config")
+Copy-Item -Recurse -Force (Join-Path $ProjectRoot "config") $DistDir
 New-Item -ItemType Directory -Force -Path (Join-Path $DistDir "assets") | Out-Null
 Copy-Item -Force (Join-Path $ProjectRoot "assets\tray_*.png") (Join-Path $DistDir "assets")
 Copy-Item -Force (Join-Path $ProjectRoot "assets\portal_keeper.ico") (Join-Path $DistDir "assets")
@@ -41,6 +53,9 @@ if (-not $Iscc) {
 
 if ($Iscc) {
     & $Iscc (Join-Path $ProjectRoot "installer\portal_keeper.iss")
+    if ($LASTEXITCODE -ne 0) {
+        exit $LASTEXITCODE
+    }
     Write-Host "Built installer in dist\installer\PortalKeeper-Setup.exe"
 } else {
     Write-Host "PyInstaller bundle ready at $DistDir"

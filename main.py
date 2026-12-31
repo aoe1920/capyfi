@@ -47,6 +47,18 @@ class PortalKeeperService:
         self.enabled_profiles: set[str] = {p.name for p in config.profiles if p.enabled}
         self._last_outcome: str | None = None
 
+    def _reset_backoffs(self) -> None:
+        for profile in self.config.profiles:
+            state = self.rate_limiter.get_state(profile.name)
+            if state is not None and state.consecutive_failures > 0:
+                self.rate_limiter.record_success(profile.name)
+
+    def _should_log_outcome(self, outcome: str, trigger_reason: str) -> bool:
+        return (
+            self._last_outcome != outcome
+            or trigger_reason in ("cli_once", "tray_manual", "tray_resume")
+        )
+
     def run_cycle(self, trigger_reason: str = "poll", ssid_hint: str | None = None) -> dict[str, object]:
         with self._cycle_lock:
             if ssid_hint and isinstance(self.adapter, AndroidTermuxAdapter):
@@ -54,10 +66,8 @@ class PortalKeeperService:
 
             probe_result = self.probe.check()
             if probe_result.online:
-                should_log = (
-                    self._last_outcome != "online"
-                    or trigger_reason in ("cli_once", "tray_manual", "tray_resume")
-                )
+                self._reset_backoffs()
+                should_log = self._should_log_outcome("online", trigger_reason)
                 self._last_outcome = "online"
                 if should_log:
                     log_event(
@@ -77,38 +87,44 @@ class PortalKeeperService:
             net_state = self.adapter.get_network_state()
             active_ssid = ssid_hint or net_state.ssid
             if not active_ssid:
+                should_log = self._should_log_outcome("no_wifi", trigger_reason)
                 self._last_outcome = "no_wifi"
-                log_event(
-                    self.logger,
-                    "No active Wi-Fi SSID detected; skipping reconnect",
-                    trigger_reason=trigger_reason,
-                    http_status=probe_result.http_status,
-                    outcome="no_wifi",
-                )
+                if should_log:
+                    log_event(
+                        self.logger,
+                        "No active Wi-Fi SSID detected; skipping reconnect",
+                        trigger_reason=trigger_reason,
+                        http_status=probe_result.http_status,
+                        outcome="no_wifi",
+                    )
                 return {"status": "no_wifi"}
 
             profile = self.config.match_profile(active_ssid)
             if profile is None:
+                should_log = self._should_log_outcome("unmanaged_ssid", trigger_reason)
                 self._last_outcome = "unmanaged_ssid"
-                log_event(
-                    self.logger,
-                    "Connected SSID has no matching captive profile",
-                    ssid=active_ssid,
-                    trigger_reason=trigger_reason,
-                    outcome="unmanaged_ssid",
-                )
+                if should_log:
+                    log_event(
+                        self.logger,
+                        "Connected SSID has no matching captive profile",
+                        ssid=active_ssid,
+                        trigger_reason=trigger_reason,
+                        outcome="unmanaged_ssid",
+                    )
                 return {"status": "unmanaged_ssid", "ssid": active_ssid}
 
             if profile.name not in self.enabled_profiles:
+                should_log = self._should_log_outcome("profile_paused", trigger_reason)
                 self._last_outcome = "profile_paused"
-                log_event(
-                    self.logger,
-                    "Matched profile is paused",
-                    ssid=active_ssid,
-                    profile=profile.name,
-                    trigger_reason=trigger_reason,
-                    outcome="profile_paused",
-                )
+                if should_log:
+                    log_event(
+                        self.logger,
+                        "Matched profile is paused",
+                        ssid=active_ssid,
+                        profile=profile.name,
+                        trigger_reason=trigger_reason,
+                        outcome="profile_paused",
+                    )
                 return {"status": "profile_paused", "ssid": active_ssid, "profile": profile.name}
 
             bypass_cooldown = trigger_reason in ("tray_manual", "tray_resume")
@@ -117,15 +133,18 @@ class PortalKeeperService:
                 cooldown_override=profile.cooldown_seconds,
             )
             if not allowed and not bypass_cooldown:
-                log_event(
-                    self.logger,
-                    f"Rate-limited; next attempt in {wait_seconds:.1f}s",
-                    ssid=active_ssid,
-                    profile=profile.name,
-                    trigger_reason=trigger_reason,
-                    http_status=probe_result.http_status,
-                    outcome="rate_limited",
-                )
+                should_log = self._should_log_outcome("rate_limited", trigger_reason)
+                self._last_outcome = "rate_limited"
+                if should_log:
+                    log_event(
+                        self.logger,
+                        f"Rate-limited; next attempt in {wait_seconds:.1f}s",
+                        ssid=active_ssid,
+                        profile=profile.name,
+                        trigger_reason=trigger_reason,
+                        http_status=probe_result.http_status,
+                        outcome="rate_limited",
+                    )
                 return {
                     "status": "rate_limited",
                     "ssid": active_ssid,
@@ -134,6 +153,7 @@ class PortalKeeperService:
                 }
 
             if self.dry_run:
+                self._last_outcome = "dry_run_captive"
                 log_event(
                     self.logger,
                     "Dry-run mode: captive portal detected, skipping execution",
@@ -153,6 +173,7 @@ class PortalKeeperService:
 
             if report.verified_online:
                 self.rate_limiter.record_success(profile.name)
+                self._last_outcome = "reconnected"
                 log_event(
                     self.logger,
                     "Captive portal re-authentication succeeded",
@@ -175,6 +196,7 @@ class PortalKeeperService:
                 profile.name,
                 cooldown_override=profile.cooldown_seconds,
             )
+            self._last_outcome = "failed"
             log_event(
                 self.logger,
                 f"Re-authentication failed ({report.auth_result.detail}); backoff {backoff_delay:.0f}s",

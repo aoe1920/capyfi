@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import httpx
 
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.1.1"
 DEFAULT_UPDATE_REPO = "aoe1920/portal-keeper"
 
 _VERSION_PART_RE = re.compile(r"\d+")

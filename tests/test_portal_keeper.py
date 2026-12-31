@@ -517,3 +517,118 @@ def test_updater_version_comparison() -> None:
     assert is_newer_version("0.1.0", "v0.1.0") is False
     assert is_newer_version("0.2.0", "v0.1.9") is False
     assert is_newer_version("0.1.0", "") is False
+
+
+def test_executor_retries_post_probe_and_preserves_http_info(tmp_path: Path, monkeypatch: object) -> None:
+    from core.probe import ProbeResult
+    from core.profiles import AuthResult
+    import core.executor as executor_mod
+
+    class FakeStrategy:
+        def authenticate_http(self, client: httpx.Client, redirect_url: str | None = None) -> AuthResult:
+            return AuthResult(success=True, mode="http", http_status=200, detail="Submitted form OK")
+
+        def authenticate_browser(self, redirect_url: str | None = None) -> AuthResult:
+            return AuthResult(success=False, mode="browser", http_status=None, detail="Playwright missing")
+
+    class SequenceProbe:
+        def __init__(self, results: list[bool]) -> None:
+            self._results = results
+            self.calls = 0
+
+        def check(self) -> ProbeResult:
+            online = self._results[min(self.calls, len(self._results) - 1)]
+            self.calls += 1
+            return ProbeResult(
+                online=online,
+                captive_detected=not online,
+                endpoint_used="http://test",
+                http_status=204 if online else 302,
+                redirect_url=None,
+                latency_ms=1.0,
+                reason="online" if online else "captive_redirect",
+            )
+
+    monkeypatch.setattr(executor_mod, "build_strategy", lambda profile: FakeStrategy())
+    profile = ProfileConfig(
+        name="ktx_awing",
+        enabled=True,
+        ssids=("Free Wi-MESH - Rescue",),
+        portal_url="http://127.0.0.1/login",
+        strategy="ktx_awing",
+        execution_mode="http_then_browser",
+        cooldown_seconds=60,
+        timeout_seconds=5.0,
+    )
+
+    flaky_probe = SequenceProbe([False, True])
+    report_ok = DualModeExecutor(flaky_probe, post_submit_retries=3, post_submit_delay_seconds=0.0).execute(profile)
+    assert report_ok.verified_online is True
+    assert report_ok.auth_result.mode == "http"
+    assert flaky_probe.calls == 2
+
+    offline_probe = SequenceProbe([False, False, False])
+    report_fail = DualModeExecutor(offline_probe, post_submit_retries=3, post_submit_delay_seconds=0.0).execute(profile)
+    assert report_fail.verified_online is False
+    assert "Playwright missing" in report_fail.auth_result.detail
+    assert "http_info: Submitted form OK" in report_fail.auth_result.detail
+
+
+def test_service_resets_backoff_when_online_and_suppresses_rate_limited_spam(tmp_path: Path, caplog: object) -> None:
+    import logging
+    from core.config import AppConfig
+    from core.probe import ProbeResult
+    from main import PortalKeeperService
+
+    cfg = AppConfig(
+        global_cfg=_make_global_cfg(tmp_path),
+        profiles=(
+            ProfileConfig(
+                name="ktx_awing",
+                enabled=True,
+                ssids=("Free Wi-MESH - Rescue",),
+                portal_url="http://127.0.0.1/login",
+                strategy="ktx_awing",
+                execution_mode="http_only",
+                cooldown_seconds=60,
+                timeout_seconds=2.0,
+            ),
+        ),
+    )
+    logger = configure_logger(log_file=tmp_path / "svc.log")
+    svc = PortalKeeperService(cfg, logger, platform_override="windows", ssid_override="Free Wi-MESH - Rescue")
+
+    state = {"online": False}
+
+    class SwitchProbe:
+        def check(self) -> ProbeResult:
+            online = state["online"]
+            return ProbeResult(
+                online=online,
+                captive_detected=not online,
+                endpoint_used="http://test",
+                http_status=204 if online else 302,
+                redirect_url=None,
+                latency_ms=1.0,
+                reason="online" if online else "captive_redirect",
+            )
+
+        def close(self) -> None:
+            return
+
+    svc.probe = SwitchProbe()
+    svc.rate_limiter.record_failure("ktx_awing", cooldown_override=60)
+    assert svc.rate_limiter.get_state("ktx_awing").consecutive_failures == 1
+
+    with caplog.at_level(logging.INFO, logger="portal_keeper"):
+        res1 = svc.run_cycle(trigger_reason="tray_poll")
+        res2 = svc.run_cycle(trigger_reason="tray_poll")
+    assert res1["status"] == "rate_limited"
+    assert res2["status"] == "rate_limited"
+    rate_limited_logs = [rec for rec in caplog.records if "Rate-limited;" in rec.getMessage()]
+    assert len(rate_limited_logs) == 1
+
+    state["online"] = True
+    res_online = svc.run_cycle(trigger_reason="tray_poll")
+    assert res_online["status"] == "online"
+    assert svc.rate_limiter.get_state("ktx_awing").consecutive_failures == 0

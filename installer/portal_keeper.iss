@@ -1,7 +1,7 @@
 [Setup]
 AppId={{8F3B4D21-6C7E-4A92-9B10-3E5D7A2F1C08}
 AppName=PortalKeeper
-AppVersion=0.1.0
+AppVersion=0.1.1
 AppPublisher=aoe1920
 AppCopyright=© 2027 aoe1920
 DefaultDirName={localappdata}\Programs\PortalKeeper
