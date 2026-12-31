@@ -5,6 +5,7 @@ __pycache__/
 logs/
 *.log
 *.lock
+!native/Cargo.lock
 dist/
 build/
 native/target/

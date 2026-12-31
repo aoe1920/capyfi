@@ -1,0 +1,169 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 0.2.2)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Build, Pack (Velopack) & Publish
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release metadata
+        id: meta
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $version = "${{ inputs.version }}".TrimStart("v", "V")
+            $tag = "v$version"
+          } else {
+            $tag = "${{ github.ref_name }}"
+            $version = $tag.TrimStart("v", "V")
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          $isPrerelease = $version -match "-(alpha|beta|rc)"
+          "prerelease=$($isPrerelease.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+
+      - name: Setup .NET 8 for Velopack CLI
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Install Velopack CLI (vpk)
+        shell: pwsh
+        run: dotnet tool update -g vpk
+
+      - name: Run Rust tests
+        working-directory: native
+        run: cargo test --locked
+
+      - name: Build Rust release binary
+        working-directory: native
+        run: cargo build --release --locked
+
+      - name: Stage application bundle
+        shell: pwsh
+        run: |
+          $stage = "dist\PortalKeeperNative"
+          if (Test-Path $stage) {
+            Remove-Item -Recurse -Force $stage
+          }
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item -Force "native\target\release\portal-keeper.exe" "$stage\PortalKeeper.exe"
+          Copy-Item -Recurse -Force "config" $stage
+          New-Item -ItemType Directory -Force -Path "$stage\assets" | Out-Null
+          Copy-Item -Force "assets\portal_keeper.ico" "$stage\assets"
+          New-Item -ItemType Directory -Force -Path "$stage\logs" | Out-Null
+
+      - name: Package with Velopack
+        shell: pwsh
+        run: |
+          $out = "dist\velopack"
+          if (Test-Path $out) {
+            Remove-Item -Recurse -Force $out
+          }
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          vpk pack `
+            --packId "PortalKeeper" `
+            --packVersion "${{ steps.meta.outputs.version }}" `
+            --packDir "dist\PortalKeeperNative" `
+            --mainExe "PortalKeeper.exe" `
+            --packTitle "PortalKeeper" `
+            --packAuthors "aoe1920" `
+            --runtime "win-x64" `
+            --icon "assets\portal_keeper.ico" `
+            --outputDir $out
+
+      - name: Generate SHA256 checksums
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem "dist\velopack" -File | Sort-Object Name
+          $lines = foreach ($f in $files) {
+            $hash = (Get-FileHash $f.FullName -Algorithm SHA256).Hash
+            "$hash  $($f.Name)"
+          }
+          $lines | Set-Content -Path "dist\velopack\SHA256SUMS.txt" -Encoding utf8
+
+      - name: Generate release notes
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $version = "${{ steps.meta.outputs.version }}"
+          $prevTag = git describe --tags --abbrev=0 "${tag}^" 2>$null
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($prevTag)) {
+            $logLines = git log -n 20 --no-merges --pretty=format:"- %s (%h)"
+          } else {
+            $logLines = git log "$prevTag..HEAD" --no-merges --pretty=format:"- %s (%h)"
+          }
+          if (-not $logLines) {
+            $logLines = @("- Maintenance release")
+          }
+          $changelog = ($logLines -join "`n")
+
+          $setupHash = (Get-FileHash "dist\velopack\PortalKeeper-win-Setup.exe" -Algorithm SHA256).Hash
+          $portableHash = (Get-FileHash "dist\velopack\PortalKeeper-win-Portable.zip" -Algorithm SHA256).Hash
+          $setupSize = [math]::Round((Get-Item "dist\velopack\PortalKeeper-win-Setup.exe").Length / 1MB, 2)
+          $portableSize = [math]::Round((Get-Item "dist\velopack\PortalKeeper-win-Portable.zip").Length / 1MB, 2)
+
+          $notes = @"
+          ## PortalKeeper $tag (Windows x64 · Rust Native)
+
+          ### What's Changed
+          $changelog
+
+          ### Downloads
+          | File | Size | SHA-256 | Description |
+          | --- | --- | --- | --- |
+          | ``PortalKeeper-win-Setup.exe`` | $setupSize MB | ``$setupHash`` | 1-click Velopack installer (no runtime required) |
+          | ``PortalKeeper-win-Portable.zip`` | $portableSize MB | ``$portableHash`` | Portable build |
+          | ``PortalKeeper-$version-full.nupkg`` | — | See ``SHA256SUMS.txt`` | Velopack update package |
+
+          ### Quick Start
+          1. Download and run ``PortalKeeper-win-Setup.exe``.
+          2. Look for the Capybara icon in the Windows 11 system tray (click ``^`` near the clock if hidden).
+          3. Left-click to reconnect immediately; right-click to pause, toggle Wi-Fi profiles, or open logs/config.
+
+          ### Notes
+          - Built transparently from source via GitHub Actions on ``windows-latest``.
+          - Verify integrity against ``SHA256SUMS.txt`` if needed.
+          - If Windows SmartScreen or a firewall warns on an unsigned binary, allow ``PortalKeeper.exe`` for Private/Public networks.
+          "@
+
+          $notes | Set-Content -Path "dist\release_notes.md" -Encoding utf8
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: PortalKeeper ${{ steps.meta.outputs.tag }}
+          body_path: dist/release_notes.md
+          prerelease: ${{ steps.meta.outputs.prerelease }}
+          files: dist/velopack/*
