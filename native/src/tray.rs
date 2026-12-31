@@ -158,7 +158,12 @@ fn show_first_run_notification(marker_path: PathBuf) {
         data.hWnd = hwnd;
         data.uID = 77;
         data.uFlags = NIF_ICON | NIF_TIP | NIF_INFO;
-        data.hIcon = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION);
+        let app_icon = LoadIconW(hinstance, 1 as *const u16);
+        data.hIcon = if app_icon.is_null() {
+            LoadIconW(std::ptr::null_mut(), IDI_APPLICATION)
+        } else {
+            app_icon
+        };
         data.dwInfoFlags = NIIF_INFO;
         copy_utf16_fixed(&mut data.szTip, "CapyFi");
         copy_utf16_fixed(&mut data.szInfoTitle, "CapyFi đang chạy nền");
