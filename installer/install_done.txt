@@ -1,0 +1,6 @@
+PortalKeeper da duoc cai dat!
+
+- Ung dung chay nen o khay he thong (System Tray) goc phai duoi thanh tac vu Windows.
+- Tren Windows 11, bieu tuong Capybara co the nam trong danh sach an: hay bam bieu tuong dau mui ten (^) de xem hoac keo ra ngoai thanh tac vu.
+- Chuot trai vao bieu tuong: Ket noi lai ngay.
+- Chuot phai vao bieu tuong: Tam dung, chon mang Wi-Fi, mo nhat ky, cau hinh va tu kiem tra cap nhat.

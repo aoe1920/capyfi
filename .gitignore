@@ -7,5 +7,6 @@ logs/
 *.lock
 dist/
 build/
+native/target/
 *.spec
 .env

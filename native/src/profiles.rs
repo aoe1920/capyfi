@@ -1,0 +1,545 @@
+use crate::config::ProfileConfig;
+use crate::probe::extract_html_redirect;
+use regex::Regex;
+use reqwest::blocking::Client;
+use reqwest::header::{HeaderMap, HeaderValue, REFERER};
+use scraper::{Html, Selector};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+use std::thread;
+use std::time::Duration;
+use url::Url;
+
+#[derive(Debug, Clone)]
+pub struct AuthResult {
+    pub success: bool,
+    pub mode: &'static str,
+    pub http_status: Option<u16>,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ParsedForm {
+    pub method: String,
+    pub action_url: String,
+    pub fields: HashMap<String, String>,
+}
+
+fn awing_url_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r#"(?i)https?://[^\s"'<>]*awingconnect\.vn[^\s"'<>]*"#).unwrap())
+}
+
+fn wifi_info_obj_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r#"(?s)const\s+wifiInfo\s*=\s*(\{.*?\})"#).unwrap())
+}
+
+fn js_kv_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r#"["']?([a-zA-Z0-9_-]+)["']?\s*:\s*["']([^"']*)["']"#).unwrap())
+}
+
+pub fn build_awing_url_from_params(
+    params: &HashMap<String, String>,
+    base_url: &str,
+    default_serial: Option<&str>,
+) -> Option<String> {
+    let lowered: HashMap<String, String> = params
+        .iter()
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(k, v)| (k.to_lowercase(), v.clone()))
+        .collect();
+
+    let serial = lowered
+        .get("serial")
+        .or_else(|| lowered.get("ap_mac"))
+        .or_else(|| lowered.get("ap-mac"))
+        .or_else(|| lowered.get("nasid"))
+        .or_else(|| lowered.get("nas-id"))
+        .map(|s| s.as_str())
+        .or(default_serial.filter(|s| !s.is_empty()))
+        .or_else(|| lowered.get("identity").map(|s| s.as_str()));
+
+    let mac = lowered.get("client_mac").or_else(|| lowered.get("mac"));
+    let ip = lowered.get("client_ip").or_else(|| lowered.get("ip"));
+    if serial.is_none() && (mac.is_none() || ip.is_none()) {
+        return None;
+    }
+
+    let default_login = Url::parse(base_url)
+        .ok()
+        .and_then(|u| Some(format!("{}://{}/login", u.scheme(), u.host_str()?)))
+        .unwrap_or_else(|| base_url.to_string());
+
+    let userurl = lowered
+        .get("userurl")
+        .or_else(|| lowered.get("link-orig"))
+        .or_else(|| lowered.get("dst"))
+        .map(|s| s.as_str())
+        .unwrap_or("http://www.msftconnecttest.com/redirect");
+    let login_url = lowered
+        .get("login_url")
+        .or_else(|| lowered.get("link-login-only"))
+        .map(|s| s.as_str())
+        .unwrap_or(&default_login);
+
+    let mut target = Url::parse("http://v1.awingconnect.vn/login").ok()?;
+    {
+        let mut pairs = target.query_pairs_mut();
+        if let Some(s) = serial {
+            pairs.append_pair("serial", s);
+        }
+        if let Some(m) = mac {
+            pairs.append_pair("client_mac", m);
+        }
+        if let Some(i) = ip {
+            pairs.append_pair("client_ip", i);
+        }
+        pairs.append_pair("userurl", userurl);
+        pairs.append_pair("login_url", login_url);
+    }
+    Some(target.to_string())
+}
+
+pub fn extract_awing_redirect_url(
+    html: &str,
+    base_url: &str,
+    default_serial: Option<&str>,
+) -> Option<String> {
+    if let Some(m) = awing_url_re().find(html) {
+        return Some(m.as_str().replace("&amp;", "&"));
+    }
+
+    if let Some(cap) = wifi_info_obj_re().captures(html) {
+        let mut map = HashMap::new();
+        for kv in js_kv_re().captures_iter(&cap[1]) {
+            map.insert(kv[1].to_string(), kv[2].to_string());
+        }
+        if let Some(url) = build_awing_url_from_params(&map, base_url, default_serial) {
+            return Some(url);
+        }
+    }
+
+    let document = Html::parse_document(html);
+    let div_sel = Selector::parse("div").ok()?;
+    for div in document.select(&div_sel) {
+        let id = div.value().attr("id").unwrap_or("").to_lowercase();
+        if !id.starts_with("wi") {
+            continue;
+        }
+        let mut attrs = HashMap::new();
+        for (k, v) in div.value().attrs() {
+            if let Some(stripped) = k.strip_prefix("data-") {
+                attrs.insert(stripped.to_string(), v.to_string());
+            }
+        }
+        if let Some(url) = build_awing_url_from_params(&attrs, base_url, default_serial) {
+            return Some(url);
+        }
+        let text: String = div.text().collect::<Vec<_>>().join(" ");
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(trimmed) {
+            let map: HashMap<String, String> = obj
+                .into_iter()
+                .filter_map(|(k, v)| match v {
+                    Value::String(s) => Some((k, s)),
+                    Value::Number(n) => Some((k, n.to_string())),
+                    Value::Bool(b) => Some((k, b.to_string())),
+                    _ => None,
+                })
+                .collect();
+            if let Some(url) = build_awing_url_from_params(&map, base_url, default_serial) {
+                return Some(url);
+            }
+        }
+    }
+    None
+}
+
+pub fn parse_html_form(html: &str, base_url: &str) -> Option<ParsedForm> {
+    let document = Html::parse_document(html);
+    let form_sel = Selector::parse("form").ok()?;
+    let input_sel = Selector::parse("input").ok()?;
+    let form = document.select(&form_sel).next()?;
+
+    let method = form
+        .value()
+        .attr("method")
+        .unwrap_or("POST")
+        .trim()
+        .to_uppercase();
+    let raw_action = form.value().attr("action").unwrap_or("").trim();
+    let action_url = if raw_action.is_empty() {
+        base_url.to_string()
+    } else if let Ok(base) = Url::parse(base_url) {
+        base.join(raw_action)
+            .map(|u| u.to_string())
+            .unwrap_or_else(|_| raw_action.to_string())
+    } else {
+        raw_action.to_string()
+    };
+
+    let mut fields = HashMap::new();
+    for input in form.select(&input_sel) {
+        let Some(name) = input.value().attr("name") else {
+            continue;
+        };
+        let input_type = input.value().attr("type").unwrap_or("text").to_lowercase();
+        if matches!(input_type.as_str(), "hidden" | "text" | "password") {
+            let val = input.value().attr("value").unwrap_or("").to_string();
+            fields.insert(name.to_string(), val);
+        }
+    }
+
+    Some(ParsedForm {
+        method,
+        action_url,
+        fields,
+    })
+}
+
+pub fn authenticate_profile(
+    profile: &ProfileConfig,
+    redirect_url: Option<&str>,
+) -> AuthResult {
+    let client = Client::builder()
+        .timeout(Duration::from_secs_f64(profile.timeout_seconds))
+        .cookie_store(true)
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) PortalKeeper/0.2")
+        .build()
+        .unwrap_or_else(|_| Client::new());
+
+    match profile.strategy.as_str() {
+        "hcmus_wifi" => authenticate_hcmus(&client, profile, redirect_url),
+        "ktx_awing" => authenticate_ktx_awing(&client, profile, redirect_url),
+        other => AuthResult {
+            success: false,
+            mode: "http",
+            http_status: None,
+            detail: format!("Unknown strategy: {other}"),
+        },
+    }
+}
+
+fn resolve_target_url(profile: &ProfileConfig, redirect_url: Option<&str>) -> String {
+    if let Some(url) = redirect_url.filter(|s| !s.trim().is_empty()) {
+        return url.to_string();
+    }
+    profile.portal_url.clone()
+}
+
+fn authenticate_hcmus(
+    client: &Client,
+    profile: &ProfileConfig,
+    redirect_url: Option<&str>,
+) -> AuthResult {
+    let target = resolve_target_url(profile, redirect_url);
+    let Ok(parsed) = Url::parse(&target) else {
+        return AuthResult {
+            success: false,
+            mode: "http",
+            http_status: None,
+            detail: format!("Invalid HCMUS portal URL: {target}"),
+        };
+    };
+    let logon_path = if profile.http.logon_path.is_empty() {
+        "/api/captiveportal/access/logon/"
+    } else {
+        profile.http.logon_path.as_str()
+    };
+    let logon_url = parsed
+        .join(logon_path)
+        .map(|u| u.to_string())
+        .unwrap_or_else(|_| target.clone());
+
+    let mut form: HashMap<String, String> = HashMap::new();
+    form.insert("user".to_string(), String::new());
+    form.insert("password".to_string(), String::new());
+    for (k, v) in &profile.http.extra_payload {
+        form.insert(k.clone(), v.clone());
+    }
+
+    let mut headers = HeaderMap::new();
+    if let Ok(val) = HeaderValue::from_str(&target) {
+        headers.insert(REFERER, val);
+    }
+
+    let resp = match client.post(&logon_url).headers(headers).form(&form).send() {
+        Ok(r) => r,
+        Err(err) => {
+            return AuthResult {
+                success: false,
+                mode: "http",
+                http_status: None,
+                detail: format!("HCMUS logon POST failed: {err}"),
+            };
+        }
+    };
+
+    let status = resp.status().as_u16();
+    let body = resp.text().unwrap_or_default();
+    if status >= 400 {
+        return AuthResult {
+            success: false,
+            mode: "http",
+            http_status: Some(status),
+            detail: format!("HCMUS logon HTTP {status}"),
+        };
+    }
+
+    let authorized = serde_json::from_str::<Value>(&body)
+        .ok()
+        .and_then(|v| v.get("clientState")?.as_str().map(|s| s == "AUTHORIZED"))
+        .unwrap_or(false);
+
+    AuthResult {
+        success: authorized || status == 200,
+        mode: "http",
+        http_status: Some(status),
+        detail: if authorized {
+            format!("HCMUS authorized via {logon_url}")
+        } else {
+            format!("HCMUS logon returned HTTP {status}")
+        },
+    }
+}
+
+fn extract_authen_form(dto: &Value, page_url: &str) -> Option<ParsedForm> {
+    let ctx = dto.get("captiveContext")?.as_object()?;
+    if let Some(html) = ctx.get("contentAuthenForm").and_then(|v| v.as_str()) {
+        if !html.is_empty() {
+            if let Some(form) = parse_html_form(html, page_url) {
+                return Some(form);
+            }
+        }
+    }
+    if let Some(login_html) = ctx
+        .get("campaignData")
+        .and_then(|v| v.get("loginHtml"))
+        .and_then(|v| v.as_str())
+    {
+        if !login_html.is_empty() {
+            return parse_html_form(login_html, page_url);
+        }
+    }
+    None
+}
+
+fn fetch_awing_campaign_form(client: &Client, page_url: &str) -> Result<ParsedForm, String> {
+    let parsed = Url::parse(page_url).map_err(|e| format!("Invalid Awing URL: {e}"))?;
+    let host = parsed.host_str().ok_or("Missing Awing host")?;
+    let origin = format!("{}://{}", parsed.scheme(), host);
+
+    let mut headers = HeaderMap::new();
+    if let Ok(val) = HeaderValue::from_str(page_url) {
+        headers.insert(REFERER, val);
+    }
+    headers.insert(
+        "X-Requested-With",
+        HeaderValue::from_static("XMLHttpRequest"),
+    );
+
+    let verify_url = format!("{origin}/Home/VerifyUrl");
+    let verify_resp = client
+        .post(&verify_url)
+        .headers(headers.clone())
+        .send()
+        .map_err(|e| format!("VerifyUrl failed: {e}"))?;
+    if !verify_resp.status().is_success() {
+        return Err(format!("VerifyUrl HTTP {}", verify_resp.status().as_u16()));
+    }
+    let dto: Value = verify_resp
+        .json()
+        .map_err(|e| format!("VerifyUrl non-JSON: {e}"))?;
+
+    let mut captive_dto = serde_json::json!({
+        "token": dto.get("token").cloned().unwrap_or(Value::Null),
+        "captiveContext": dto.get("captiveContext").cloned().unwrap_or(Value::Null),
+    });
+
+    if let Some(form) = extract_authen_form(&captive_dto, page_url) {
+        return Ok(form);
+    }
+
+    let customer_url = format!("{origin}/Content/GetCustomer");
+    if let Ok(cust_resp) = client
+        .post(&customer_url)
+        .headers(headers.clone())
+        .json(&captive_dto)
+        .send()
+    {
+        if cust_resp.status().is_success() {
+            if let Ok(cust_dto) = cust_resp.json::<Value>() {
+                if cust_dto.get("captiveContext").is_some() {
+                    let token = cust_dto
+                        .get("token")
+                        .cloned()
+                        .unwrap_or_else(|| captive_dto.get("token").cloned().unwrap_or(Value::Null));
+                    captive_dto = serde_json::json!({
+                        "token": token,
+                        "captiveContext": cust_dto.get("captiveContext").cloned().unwrap_or(Value::Null),
+                    });
+                    if let Some(form) = extract_authen_form(&captive_dto, page_url) {
+                        return Ok(form);
+                    }
+                }
+            }
+        }
+    }
+
+    let customer = captive_dto
+        .get("captiveContext")
+        .and_then(|c| c.get("customer"))
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    let campaign_payload = serde_json::json!({
+        "captiveContextDTO": captive_dto,
+        "updateCustomerFlag": false,
+        "customer": customer,
+    });
+    let campaign_url = format!("{origin}/Content/GetCampaignHtml");
+    let camp_resp = client
+        .post(&campaign_url)
+        .headers(headers)
+        .json(&campaign_payload)
+        .send()
+        .map_err(|e| format!("GetCampaignHtml failed: {e}"))?;
+    if !camp_resp.status().is_success() {
+        return Err(format!(
+            "GetCampaignHtml HTTP {}",
+            camp_resp.status().as_u16()
+        ));
+    }
+    let camp_dto: Value = camp_resp
+        .json()
+        .map_err(|e| format!("GetCampaignHtml non-JSON: {e}"))?;
+    extract_authen_form(&camp_dto, page_url)
+        .ok_or_else(|| "No <form> found in contentAuthenForm or loginHtml".to_string())
+}
+
+fn authenticate_ktx_awing(
+    client: &Client,
+    profile: &ProfileConfig,
+    redirect_url: Option<&str>,
+) -> AuthResult {
+    let default_serial = if profile.http.default_serial.trim().is_empty() {
+        None
+    } else {
+        Some(profile.http.default_serial.trim())
+    };
+    let mut current_url = resolve_target_url(profile, redirect_url);
+    let mut final_url = current_url.clone();
+    let mut final_body = String::new();
+    let mut final_status = 0u16;
+
+    for _ in 0..4 {
+        let resp = match client.get(&current_url).send() {
+            Ok(r) => r,
+            Err(err) => {
+                return AuthResult {
+                    success: false,
+                    mode: "http",
+                    http_status: None,
+                    detail: format!("GET failed: {err}"),
+                };
+            }
+        };
+        final_status = resp.status().as_u16();
+        final_url = resp.url().to_string();
+        if final_status >= 400 {
+            return AuthResult {
+                success: false,
+                mode: "http",
+                http_status: Some(final_status),
+                detail: format!("GET returned HTTP {final_status}"),
+            };
+        }
+        final_body = resp.text().unwrap_or_default();
+        let mut next = extract_html_redirect(&final_body, &final_url);
+        if next.is_none() && !final_url.to_lowercase().contains("awingconnect.vn") {
+            next = extract_awing_redirect_url(&final_body, &final_url, default_serial);
+        }
+        match next {
+            Some(url) if url != final_url => current_url = url,
+            _ => break,
+        }
+    }
+
+    let mut form = parse_html_form(&final_body, &final_url);
+    let mut ajax_err: Option<String> = None;
+    if form.is_none() && final_url.to_lowercase().contains("awingconnect.vn") {
+        match fetch_awing_campaign_form(client, &final_url) {
+            Ok(parsed) => form = Some(parsed),
+            Err(err) => ajax_err = Some(err),
+        }
+    }
+
+    let Some(mut parsed_form) = form else {
+        let detail = if let Some(err) = ajax_err {
+            format!("Awing AJAX flow failed at {final_url}: {err}")
+        } else {
+            format!("No static HTML form found at {final_url}")
+        };
+        return AuthResult {
+            success: false,
+            mode: "http",
+            http_status: Some(final_status),
+            detail,
+        };
+    };
+
+    if profile.http.countdown_seconds > 0.0 {
+        thread::sleep(Duration::from_secs_f64(profile.http.countdown_seconds));
+    }
+
+    let submit_url = if !profile.http.submit_url.trim().is_empty() {
+        profile.http.submit_url.trim().to_string()
+    } else {
+        parsed_form.action_url
+    };
+    for (k, v) in &profile.http.extra_payload {
+        parsed_form.fields.insert(k.clone(), v.clone());
+    }
+
+    let method = if !profile.http.method.trim().is_empty() {
+        profile.http.method.trim().to_uppercase()
+    } else {
+        parsed_form.method
+    };
+
+    let req = if method == "GET" {
+        client.get(&submit_url).query(&parsed_form.fields)
+    } else {
+        let mut headers = HeaderMap::new();
+        if let Ok(val) = HeaderValue::from_str(&final_url) {
+            headers.insert(REFERER, val);
+        }
+        client
+            .post(&submit_url)
+            .headers(headers)
+            .form(&parsed_form.fields)
+    };
+
+    match req.send() {
+        Ok(resp) => {
+            let status = resp.status().as_u16();
+            AuthResult {
+                success: (200..400).contains(&status),
+                mode: "http",
+                http_status: Some(status),
+                detail: format!("Submitted Awing form to {submit_url}"),
+            }
+        }
+        Err(err) => AuthResult {
+            success: false,
+            mode: "http",
+            http_status: None,
+            detail: format!("Submit failed: {err}"),
+        },
+    }
+}
