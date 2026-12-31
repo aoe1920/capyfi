@@ -186,7 +186,7 @@ mod tests {
             min_cooldown_seconds: 60,
             max_backoff_seconds: 900,
             backoff_multiplier: 2.0,
-            probe_timeout_seconds: 2.0,
+            probe_timeout_seconds: 5.0,
             check_updates_on_startup: true,
             log_file,
             log_max_bytes: 1_048_576,

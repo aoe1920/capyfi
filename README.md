@@ -4,7 +4,7 @@
 
 # CapyFi
 
-A lightweight **Rust native** utility that auto-reconnects expired captive portal Wi-Fi sessions on Windows 11.
+Lightweight Windows 11 utility that automatically reconnects expired captive portal Wi-Fi sessions.
 
 <br />
 
@@ -22,28 +22,20 @@ A lightweight **Rust native** utility that auto-reconnects expired captive porta
 
 </div>
 
+## Quick Start
+
+1. Download and run **`CapyFi-win-Setup.exe`** from [Releases](https://github.com/aoe1920/capyfi/releases/latest).
+2. Look for the Capybara icon in the Windows 11 system tray (click `^` near the clock if hidden).
+3. If Windows SmartScreen warns on an unsigned app, click **More info → Run anyway**.
+
 ## Features
 
-- **Native Rust Windows app (`native/`):** Single executable with embedded Capybara icons, unified `ureq` + `rustls` HTTP stack, Win32 Native Wifi API (`wlanapi.dll`), and no external runtime required.
-- **1-click Velopack installer & in-app updates:** Installs per-user into `%LocalAppData%\CapyFi\` with persistent user data separated under `%LocalAppData%\CapyFi\data\`. Supports Velopack in-app updates with download percentage progress and manual update checks.
-- **Pure HTTP auto-reconnect:** Supports **HCMUS Wi-Fi** (`HCMUS-STUDENT` / `HCMUS-PUBLIC`, OPNsense AJAX logon) and **KTX Awing** (`Free Wi-MESH - Rescue`, `VerifyUrl → GetCustomer → GetCampaignHtml → frmLogin`) without browser clicks.
-- **Probe-first & game-friendly:** Skips Wi-Fi SSID queries while online to prevent Windows 11 Location indicator flashes, uses an event-driven `GetMessageW` tray loop (0% idle CPU), resets backoff when online, retries `post_probe` up to 3 times after submit, and suppresses duplicate status logs.
-- **System tray controls:** Left-click to toggle pause/resume (reconnect immediately on resume); right-click to reconnect now, pause, toggle and persist Wi-Fi profiles, toggle **Khởi động cùng Windows**, open logs/config/install folder, and check or toggle GitHub/Velopack updates.
-- **First-run guidance:** Displays a Windows notification reminding users to open `^` on the Windows 11 taskbar if the tray icon is hidden.
-
-## Architecture & Releases
-
-- `native/` — Windows 11 app (`Rust`, `ureq`, `scraper`, `serde_yml`, `tray-icon`, `velopack`, `windows-sys`, `winresource`).
-- `config/profiles.yaml` — Wi-Fi profile, display label, probe, cooldown, and update-check configuration.
-- `assets/` — Capybara tray PNGs and multi-size `capyfi.ico`.
-- `scripts/build_native.ps1` — Local release build and Velopack packaging script.
-- `.github/workflows/ci.yml` — Automated `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` on Windows.
-- `.github/workflows/release.yml` — Automated release pipeline triggered by pushing tag `v*.*.*` (`cargo test` → `cargo build --release` → `vpk pack --runtime win-x64` → `SHA256SUMS.txt` → GitHub Release).
-
-```powershell
-git tag v0.2.3
-git push origin v0.2.3
-```
+- **1-click install & auto-update:** Installs cleanly per-user with no extra runtime needed and preserves your settings across updates.
+- **Auto-reconnect Wi-Fi:** Works in the background for **HCMUS Wi-Fi** (`HCMUS-STUDENT` / `HCMUS-PUBLIC`) and **KTX Awing** (`Free Wi-MESH - Rescue`) with no browser clicks required.
+- **Lightweight & quiet:** Uses virtually no CPU while idle and avoids flashing the Windows 11 Location icon while online.
+- **Simple tray controls:**
+  - **Left-click:** Toggle pause/resume (reconnects immediately on resume).
+  - **Right-click:** Reconnect now, toggle Wi-Fi profiles, toggle **Khởi động cùng Windows**, open logs/config/folder, and check for updates (with live download `%`).
 
 ## License
 
