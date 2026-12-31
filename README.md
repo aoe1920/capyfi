@@ -25,7 +25,7 @@ Lightweight Windows 11 utility that automatically reconnects expired captive por
 ## Quick Start
 
 1. Download and run **`CapyFi-win-Setup.exe`** from [Releases](https://github.com/aoe1920/capyfi/releases/latest).
-2. Look for the Capybara icon in the Windows 11 system tray (click `^` near the clock if hidden).
+2. CapyFi starts automatically and sits quietly in the Windows 11 system tray.
 3. If Windows SmartScreen warns on an unsigned app, click **More info → Run anyway**.
 
 ## Features

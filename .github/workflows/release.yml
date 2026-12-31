@@ -131,7 +131,7 @@ jobs:
 
           ### Quick Start
           1. Download and run ``CapyFi-win-Setup.exe``.
-          2. Look for the Capybara icon in the Windows 11 system tray (click ``^`` near the clock if hidden).
+          2. CapyFi launches automatically and stays ready in the Windows 11 system tray.
           3. Left-click to pause/resume; right-click for reconnect, Wi-Fi profiles, autostart, and updates.
 
           ### What's Changed

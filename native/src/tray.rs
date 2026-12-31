@@ -236,9 +236,8 @@ fn show_first_run_notification(marker_path: PathBuf) {
     }
     let _ = fs::write(&marker_path, "shown");
     show_notification(
-        "CapyFi đang chạy nền".to_string(),
-        "Bấm biểu tượng ^ ở góc phải thanh tác vụ để mở menu hoặc kéo icon Capybara ra ngoài."
-            .to_string(),
+        "CapyFi đang hoạt động".to_string(),
+        "Biểu tượng CapyFi đã sẵn sàng trong khay hệ thống (System Tray).".to_string(),
     );
 }
 
