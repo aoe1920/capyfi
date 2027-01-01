@@ -87,10 +87,16 @@ fn trigger_cycle(
 ) {
     if matches!(reason, "tray_manual" | "tray_resume") {
         let mut state = ui.lock().unwrap_or_else(|e| e.into_inner());
-        state.status = "reconnecting".to_string();
-        state.dirty = true;
-        drop(state);
-        wake_ui(wake_hwnd);
+        let has_managed = !matches!(
+            state.status.as_str(),
+            "no_wifi" | "unmanaged_ssid" | "paused" | "idle"
+        );
+        if has_managed {
+            state.status = "reconnecting".to_string();
+            state.dirty = true;
+            drop(state);
+            wake_ui(wake_hwnd);
+        }
     }
     let outcome = service.run_cycle(reason);
     let now = Local::now().format("%H:%M:%S").to_string();
