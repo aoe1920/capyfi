@@ -9,6 +9,8 @@ import android.app.Service
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -58,6 +60,7 @@ class CapyFiService : Service() {
     private var wifiNetwork: Network? = null
     private var cachedSsid: String? = null
     private var callbackRegistered = false
+    private val statusBitmaps = mutableMapOf<Int, Bitmap>()
 
     private val networkCallback = buildNetworkCallback()
 
@@ -481,9 +484,21 @@ class CapyFiService : Service() {
         }
 
         val toggleLabel = if (snap.state == ConnectionState.PAUSED) "Tiếp tục" else "Tạm dừng"
+        val largeIconRes = when (snap.state) {
+            ConnectionState.CONNECTED -> R.drawable.capyfi_icon
+            ConnectionState.CHECKING, ConnectionState.RECONNECTING -> R.drawable.capyfi_status_reconnecting
+            ConnectionState.ERROR -> R.drawable.capyfi_status_error
+            ConnectionState.STANDBY, ConnectionState.PAUSED, ConnectionState.DISCONNECTED -> R.drawable.capyfi_status_paused
+        }
+        val largeIcon = synchronized(statusBitmaps) {
+            statusBitmaps.getOrPut(largeIconRes) {
+                BitmapFactory.decodeResource(resources, largeIconRes)
+            }
+        }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_capyfi)
+            .setLargeIcon(largeIcon)
             .setContentTitle("CapyFi")
             .setContentText(contentText)
             .setContentIntent(openIntent)
