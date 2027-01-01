@@ -133,11 +133,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _autoCheckUpdates.value = enabled
     }
 
-    fun openPermissionsSheet() {
-        refreshPermissions()
-        _showPermissionsSheet.value = true
-    }
-
     fun dismissPermissionsSheet() {
         _showPermissionsSheet.value = false
     }

@@ -78,6 +78,30 @@ class MainActivity : ComponentActivity() {
                     ActivityResultContracts.RequestPermission()
                 ) { viewModel.refreshPermissions() }
 
+                val requestLocation = {
+                    locationLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                    )
+                }
+
+                val requestNotification = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+
+                val requestBattery = {
+                    val intent = Intent(
+                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:$packageName")
+                    )
+                    runCatching { startActivity(intent) }
+                    Unit
+                }
+
                 LaunchedEffect(Unit) {
                     viewModel.snackbar.collect { message ->
                         snackbarHostState.showSnackbar(message)
@@ -138,7 +162,9 @@ class MainActivity : ComponentActivity() {
                                 onBack = { navController.popBackStack() },
                                 onToggleAutoCheckUpdates = viewModel::setAutoCheckUpdates,
                                 onCheckUpdatesNow = { viewModel.checkForUpdates(force = true) },
-                                onOpenPermissions = viewModel::openPermissionsSheet,
+                                onRequestBattery = requestBattery,
+                                onRequestNotification = requestNotification,
+                                onRequestLocation = requestLocation,
                                 onOpenAutostart = { WifiHelper.openAutostartSettings(this@MainActivity) },
                                 onOpenGitHub = viewModel::openGitHub,
                                 onOpenLicense = viewModel::openLicenseSheet,
@@ -160,26 +186,9 @@ class MainActivity : ComponentActivity() {
                     PermissionsBottomSheet(
                         status = permissions,
                         onDismiss = viewModel::dismissPermissionsSheet,
-                        onRequestLocation = {
-                            locationLauncher.launch(
-                                arrayOf(
-                                    Manifest.permission.ACCESS_FINE_LOCATION,
-                                    Manifest.permission.ACCESS_COARSE_LOCATION
-                                )
-                            )
-                        },
-                        onRequestNotification = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                        },
-                        onRequestBattery = {
-                            val intent = Intent(
-                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                Uri.parse("package:$packageName")
-                            )
-                            runCatching { startActivity(intent) }
-                        }
+                        onRequestLocation = requestLocation,
+                        onRequestNotification = requestNotification,
+                        onRequestBattery = requestBattery
                     )
                 }
 

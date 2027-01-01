@@ -69,7 +69,9 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onToggleAutoCheckUpdates: (Boolean) -> Unit,
     onCheckUpdatesNow: () -> Unit,
-    onOpenPermissions: () -> Unit,
+    onRequestBattery: () -> Unit,
+    onRequestNotification: () -> Unit,
+    onRequestLocation: () -> Unit,
     onOpenAutostart: () -> Unit,
     onOpenGitHub: () -> Unit,
     onOpenLicense: () -> Unit,
@@ -141,21 +143,21 @@ fun SettingsScreen(
                 icon = Icons.Rounded.BatterySaver,
                 title = "Không tối ưu pin",
                 granted = permissions.batteryUnrestricted,
-                onClick = onOpenPermissions
+                onClick = onRequestBattery
             )
             HorizontalDivider(color = colors.divider, thickness = 1.dp)
             PermissionStatusRow(
                 icon = Icons.Rounded.Notifications,
                 title = "Thông báo",
                 granted = permissions.notificationGranted,
-                onClick = onOpenPermissions
+                onClick = onRequestNotification
             )
             HorizontalDivider(color = colors.divider, thickness = 1.dp)
             PermissionStatusRow(
                 icon = Icons.Rounded.LocationOn,
                 title = "Vị trí",
                 granted = permissions.locationGranted,
-                onClick = onOpenPermissions
+                onClick = onRequestLocation
             )
         }
 
@@ -380,7 +382,7 @@ private fun SettingsActionRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
-            .clickable(onClick = onClick)
+            .clickable(enabled = !granted, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -428,7 +430,7 @@ private fun PermissionStatusRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
-            .clickable(onClick = onClick)
+            .clickable(enabled = !granted, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
