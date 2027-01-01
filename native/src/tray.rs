@@ -1,7 +1,7 @@
 use crate::config::{persist_check_updates, persist_profile_enabled};
 use crate::logger::LogFields;
 use crate::service::CapyFiService;
-use crate::toast::show_update_toast;
+use crate::toast::{show_info_toast, show_update_toast};
 use crate::updater::{apply_velopack_update, check_latest_release, UpdateInfo, APP_VERSION};
 use crate::windows::{
     is_autostart_enabled, open_path, open_shell_target, set_autostart, start_wlan_watcher, to_wide,
@@ -497,6 +497,36 @@ pub fn run_tray(
         });
     }
 
+    let welcome_marker = log_path
+        .parent()
+        .map(|p| p.join(".welcomed"))
+        .unwrap_or_else(|| app_root.join(".welcomed"));
+    if !welcome_marker.exists() {
+        if let Some(parent) = welcome_marker.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&welcome_marker, "shown");
+        let root_for_welcome = app_root.clone();
+        let svc_welcome = Arc::clone(&service);
+        thread::spawn(move || {
+            if let Err(err) = show_info_toast(
+                &root_for_welcome,
+                "CapyFi đang hoạt động",
+                "Biểu tượng CapyFi đã sẵn sàng trong khay hệ thống.",
+            ) {
+                let err_msg = format!("Toast notification unavailable: {err}");
+                svc_welcome.logger.log(
+                    "WARNING",
+                    &err_msg,
+                    LogFields {
+                        outcome: Some("toast_error"),
+                        ..Default::default()
+                    },
+                );
+            }
+        });
+    }
+
     let mut update_inserted = false;
 
     unsafe {
@@ -558,12 +588,15 @@ pub fn run_tray(
                     if should_check {
                         let svc = Arc::clone(&service);
                         let ui_clone = Arc::clone(&ui);
+                        let root_for_toast = app_root.clone();
+                        let toast_activate_tx = toast_tx.clone();
                         thread::spawn(move || {
                             let found = check_latest_release(APP_VERSION);
                             let mut state = ui_clone.lock().unwrap_or_else(|e| e.into_inner());
                             state.checking_updates = false;
                             if let Some(info) = found {
                                 let version = info.latest_version.clone();
+                                let can_in_app = info.velopack_update.is_some();
                                 state.update = Some(info);
                                 state.update_check_feedback = Some(format!("Có bản v{version}"));
                                 state.dirty = true;
@@ -577,10 +610,43 @@ pub fn run_tray(
                                         ..Default::default()
                                     },
                                 );
+                                if let Err(err) = show_update_toast(
+                                    &root_for_toast,
+                                    &version,
+                                    can_in_app,
+                                    toast_activate_tx,
+                                    wake_hwnd,
+                                ) {
+                                    let err_msg = format!("Toast notification unavailable: {err}");
+                                    svc.logger.log(
+                                        "WARNING",
+                                        &err_msg,
+                                        LogFields {
+                                            outcome: Some("toast_error"),
+                                            ..Default::default()
+                                        },
+                                    );
+                                }
                             } else {
                                 state.update_check_feedback = Some("Mới nhất".to_string());
                                 state.dirty = true;
                                 drop(state);
+                                let body = format!("Phiên bản hiện tại: v{APP_VERSION}");
+                                if let Err(err) = show_info_toast(
+                                    &root_for_toast,
+                                    "CapyFi đã ở bản mới nhất",
+                                    &body,
+                                ) {
+                                    let err_msg = format!("Toast notification unavailable: {err}");
+                                    svc.logger.log(
+                                        "WARNING",
+                                        &err_msg,
+                                        LogFields {
+                                            outcome: Some("toast_error"),
+                                            ..Default::default()
+                                        },
+                                    );
+                                }
                             }
                             wake_ui(wake_hwnd);
                         });
