@@ -529,19 +529,6 @@ fun MitLicenseBottomSheet(onDismiss: () -> Unit) {
                     color = colors.textSecondary
                 )
             }
-            Button(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp),
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.primary,
-                    contentColor = colors.onPrimary
-                )
-            ) {
-                Text("Đóng", fontWeight = FontWeight.SemiBold)
-            }
         }
     }
 }
@@ -581,20 +568,6 @@ fun DebugInfoBottomSheet(
             DebugLine("Thiết bị", "${Build.MANUFACTURER} ${Build.MODEL}")
             DebugLine("Android", "${Build.VERSION.RELEASE} · $abi")
             DebugLine("SSID hiện tại", activeSsid ?: "Không xác định")
-            Spacer(Modifier.height(4.dp))
-            Button(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp),
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.primary,
-                    contentColor = colors.onPrimary
-                )
-            ) {
-                Text("Đóng", fontWeight = FontWeight.SemiBold)
-            }
         }
     }
 }
