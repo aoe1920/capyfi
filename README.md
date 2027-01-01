@@ -38,7 +38,7 @@
 
 **Windows**
 1. Tải và chạy **`CapyFi-win-Setup.exe`** *(nếu SmartScreen cảnh báo, chọn **More info → Run anyway**)*.
-2. Nhấp trái vào icon khay hệ thống để tạm dừng hoặc tiếp tục; nhấp phải để mở tùy chọn.
+2. Nhấp chuột trái hoặc phải vào icon khay hệ thống để mở menu tùy chọn.
 
 **Android**
 1. Tải và cài đặt **`CapyFi-android.apk`** *(cho phép cài từ nguồn này khi được hỏi)*.

@@ -14,7 +14,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 use tray_icon::menu::MenuEvent;
-use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tray_icon::TrayIconBuilder;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -340,19 +340,13 @@ pub fn run_tray(
         .with_menu(Box::new(tray_menu.menu.clone()))
         .with_tooltip("CapyFi")
         .with_icon(icons.for_status("idle"))
-        .with_menu_on_left_click(false)
+        .with_menu_on_left_click(true)
         .build()
         .expect("failed to build tray icon");
 
     let (menu_tx, menu_rx) = mpsc::channel();
     MenuEvent::set_event_handler(Some(move |event| {
         let _ = menu_tx.send(event);
-        wake_ui(wake_hwnd);
-    }));
-
-    let (tray_tx, tray_rx) = mpsc::channel();
-    TrayIconEvent::set_event_handler(Some(move |event| {
-        let _ = tray_tx.send(event);
         wake_ui(wake_hwnd);
     }));
 
@@ -395,17 +389,6 @@ pub fn run_tray(
 
             while toast_rx.try_recv().is_ok() {
                 trigger_update_download(&service, &ui, wake_hwnd);
-            }
-
-            while let Ok(event) = tray_rx.try_recv() {
-                if let TrayIconEvent::Click {
-                    button: MouseButton::Left,
-                    button_state: MouseButtonState::Up,
-                    ..
-                } = event
-                {
-                    toggle_pause(&service, &ui, wake_hwnd);
-                }
             }
 
             while let Ok(event) = menu_rx.try_recv() {
