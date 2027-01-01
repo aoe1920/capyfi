@@ -67,7 +67,7 @@ fn check_velopack_update() -> Option<UpdateInfo> {
     }
 }
 
-pub fn apply_velopack_update(
+pub fn download_velopack_update(
     info: &velopack::UpdateInfo,
     progress: Option<std::sync::mpsc::Sender<i16>>,
 ) -> Result<(), String> {
@@ -75,7 +75,28 @@ pub fn apply_velopack_update(
         create_update_manager().ok_or_else(|| "Velopack UpdateManager unavailable".to_string())?;
     manager
         .download_updates(info, progress)
-        .map_err(|e| format!("Failed to download update: {e}"))?;
+        .map_err(|e| format!("Failed to download update: {e}"))
+}
+
+pub fn wait_exit_then_apply_velopack_update(info: &velopack::UpdateInfo) -> Result<(), String> {
+    let manager =
+        create_update_manager().ok_or_else(|| "Velopack UpdateManager unavailable".to_string())?;
+    manager
+        .wait_exit_then_apply_updates(info, true, false, Vec::<String>::new())
+        .map_err(|e| format!("Failed to stage update on exit: {e}"))
+}
+
+pub fn apply_velopack_update(
+    info: &velopack::UpdateInfo,
+    progress: Option<std::sync::mpsc::Sender<i16>>,
+) -> Result<(), String> {
+    let manager =
+        create_update_manager().ok_or_else(|| "Velopack UpdateManager unavailable".to_string())?;
+    if let Some(tx) = progress {
+        manager
+            .download_updates(info, Some(tx))
+            .map_err(|e| format!("Failed to download update: {e}"))?;
+    }
     manager
         .apply_updates_and_restart(info)
         .map_err(|e| format!("Failed to apply update: {e}"))

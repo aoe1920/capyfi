@@ -93,10 +93,9 @@ pub struct UiState {
     pub last_checked: String,
     pub paused: bool,
     pub check_updates: bool,
-    pub checking_updates: bool,
-    pub update_check_feedback: Option<String>,
     pub update: Option<UpdateInfo>,
     pub update_downloading: bool,
+    pub update_ready: bool,
     pub update_progress: Option<i16>,
     pub dirty: bool,
 }
@@ -109,10 +108,9 @@ impl UiState {
             last_checked: String::new(),
             paused: false,
             check_updates: initial_check_updates,
-            checking_updates: false,
-            update_check_feedback: None,
             update: None,
             update_downloading: false,
+            update_ready: false,
             update_progress: None,
             dirty: false,
         }
@@ -151,7 +149,6 @@ pub struct TrayMenu {
     pub config_item: MenuItem,
     pub folder_item: MenuItem,
     pub autostart_item: CheckMenuItem,
-    pub check_update_now_item: MenuItem,
     pub update_toggle_item: CheckMenuItem,
     pub profile_items: HashMap<String, (String, CheckMenuItem)>,
     update_inserted: bool,
@@ -185,9 +182,8 @@ impl TrayMenu {
         let folder_item = MenuItem::new("Thư mục cài đặt", true, None);
         let autostart_item =
             CheckMenuItem::new("Khởi động cùng Windows", true, is_autostart_enabled(), None);
-        let check_update_now_item = MenuItem::new("Kiểm tra cập nhật ngay", true, None);
         let update_toggle_item =
-            CheckMenuItem::new("Tự kiểm tra cập nhật", true, initial_check_updates, None);
+            CheckMenuItem::new("Tự động cập nhật", true, initial_check_updates, None);
         let footer_item = MenuItem::new(
             format!("v{APP_VERSION} · © 2027 CapyFi · aoe1920"),
             false,
@@ -200,8 +196,6 @@ impl TrayMenu {
             &PredefinedMenuItem::separator(),
             &autostart_item,
             &update_toggle_item,
-            &PredefinedMenuItem::separator(),
-            &check_update_now_item,
             &PredefinedMenuItem::separator(),
             &footer_item,
         ]);
@@ -229,7 +223,6 @@ impl TrayMenu {
             config_item,
             folder_item,
             autostart_item,
-            check_update_now_item,
             update_toggle_item,
             profile_items,
             update_inserted: false,
@@ -244,19 +237,15 @@ impl TrayMenu {
             "Tạm dừng"
         });
         self.autostart_item.set_checked(is_autostart_enabled());
-        let check_label = if snap.checking_updates {
-            "Đang kiểm tra cập nhật...".to_string()
-        } else if let Some(ref feedback) = snap.update_check_feedback {
-            format!("Kiểm tra cập nhật · {feedback}")
-        } else {
-            "Kiểm tra cập nhật ngay".to_string()
-        };
-        self.check_update_now_item.set_text(check_label);
-        self.check_update_now_item
-            .set_enabled(!snap.checking_updates && !snap.update_downloading);
 
         if let Some(ref info) = snap.update {
-            if snap.update_downloading {
+            if snap.update_ready {
+                self.update_item.set_text(format!(
+                    "Khởi động lại để cập nhật v{}",
+                    info.latest_version
+                ));
+                self.update_item.set_enabled(true);
+            } else if snap.update_downloading {
                 let label = match snap.update_progress {
                     Some(pct) => format!("Đang tải {pct}%..."),
                     None => "Đang tải bản cập nhật...".to_string(),

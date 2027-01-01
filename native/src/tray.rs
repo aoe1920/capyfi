@@ -1,9 +1,12 @@
 use crate::config::{persist_check_updates, persist_profile_enabled};
 use crate::logger::LogFields;
 use crate::service::CapyFiService;
-use crate::toast::{show_info_toast, show_update_toast};
+use crate::toast::show_info_toast;
 use crate::tray_ui::{TrayIcons, TrayMenu, UiState};
-use crate::updater::{apply_velopack_update, check_latest_release, APP_VERSION};
+use crate::updater::{
+    apply_velopack_update, check_latest_release, download_velopack_update,
+    wait_exit_then_apply_velopack_update, APP_VERSION,
+};
 use crate::windows::{
     is_autostart_enabled, open_path, open_shell_target, set_autostart, start_wlan_watcher, to_wide,
 };
@@ -129,45 +132,51 @@ fn trigger_update_download(
     ui: &Arc<Mutex<UiState>>,
     wake_hwnd: isize,
 ) {
-    let maybe_info = {
+    let maybe_action = {
         let mut state = ui.lock().unwrap_or_else(|e| e.into_inner());
         if state.update_downloading {
             None
         } else if let Some(info) = state.update.clone() {
-            if info.velopack_update.is_some() {
+            let ready = state.update_ready;
+            if info.velopack_update.is_some() && !ready {
                 state.update_downloading = true;
                 state.update_progress = Some(0);
                 state.dirty = true;
             }
-            Some(info)
+            Some((info, ready))
         } else {
             None
         }
     };
-    let Some(info) = maybe_info else {
+    let Some((info, ready)) = maybe_action else {
         return;
     };
     if let Some(vp_info) = info.velopack_update {
         let svc = Arc::clone(service);
         let ui_clone = Arc::clone(ui);
-        let ui_progress = Arc::clone(ui);
         let fallback_url = info.release_url.clone();
-        let (prog_tx, prog_rx) = mpsc::channel::<i16>();
-        wake_ui(wake_hwnd);
-        thread::spawn(move || {
-            let mut last_pct: i16 = -1;
-            while let Ok(pct) = prog_rx.recv() {
-                let clamped = pct.clamp(0, 100);
-                if clamped != last_pct {
-                    last_pct = clamped;
-                    let mut state = ui_progress.lock().unwrap_or_else(|e| e.into_inner());
-                    state.update_progress = Some(clamped);
-                    state.dirty = true;
-                    drop(state);
-                    wake_ui(wake_hwnd);
+        let prog_tx = if ready {
+            None
+        } else {
+            let ui_progress = Arc::clone(ui);
+            let (tx, rx) = mpsc::channel::<i16>();
+            thread::spawn(move || {
+                let mut last_pct: i16 = -1;
+                while let Ok(pct) = rx.recv() {
+                    let clamped = pct.clamp(0, 100);
+                    if clamped != last_pct {
+                        last_pct = clamped;
+                        let mut state = ui_progress.lock().unwrap_or_else(|e| e.into_inner());
+                        state.update_progress = Some(clamped);
+                        state.dirty = true;
+                        drop(state);
+                        wake_ui(wake_hwnd);
+                    }
                 }
-            }
-        });
+            });
+            Some(tx)
+        };
+        wake_ui(wake_hwnd);
         thread::spawn(move || {
             svc.logger.log(
                 "INFO",
@@ -177,7 +186,7 @@ fn trigger_update_download(
                     ..Default::default()
                 },
             );
-            if let Err(err) = apply_velopack_update(&vp_info, Some(prog_tx)) {
+            if let Err(err) = apply_velopack_update(&vp_info, prog_tx) {
                 let msg = format!("Velopack update failed ({err}); opening browser");
                 svc.logger.log(
                     "WARNING",
@@ -201,30 +210,66 @@ fn trigger_update_download(
     }
 }
 
-fn spawn_update_check(
-    service: Arc<CapyFiService>,
-    ui: Arc<Mutex<UiState>>,
-    app_root: PathBuf,
-    toast_tx: mpsc::Sender<()>,
-    wake_hwnd: isize,
-    manual: bool,
-) {
+fn spawn_update_check(service: Arc<CapyFiService>, ui: Arc<Mutex<UiState>>, wake_hwnd: isize) {
     thread::spawn(move || {
-        let found = check_latest_release(APP_VERSION);
-        let mut state = ui.lock().unwrap_or_else(|e| e.into_inner());
-        if manual {
-            state.checking_updates = false;
-        }
-        if let Some(info) = found {
-            let version = info.latest_version.clone();
-            let can_in_app = info.velopack_update.is_some();
-            state.update = Some(info);
-            if manual {
-                state.update_check_feedback = Some(format!("Có bản v{version}"));
+        let Some(info) = check_latest_release(APP_VERSION) else {
+            return;
+        };
+        let version = info.latest_version.clone();
+        if let Some(vp_info) = info.velopack_update.clone() {
+            let msg = format!("Downloading update silently in background: v{version}");
+            service.logger.log(
+                "INFO",
+                &msg,
+                LogFields {
+                    outcome: Some("update_downloading"),
+                    ..Default::default()
+                },
+            );
+            match download_velopack_update(&vp_info, None) {
+                Ok(()) => {
+                    if let Err(err) = wait_exit_then_apply_velopack_update(&vp_info) {
+                        let warn = format!("Failed to register exit update v{version}: {err}");
+                        service.logger.log(
+                            "WARNING",
+                            &warn,
+                            LogFields {
+                                outcome: Some("update_stage_error"),
+                                ..Default::default()
+                            },
+                        );
+                    }
+                    let ready_msg = format!("Update staged for next exit: v{version}");
+                    service.logger.log(
+                        "INFO",
+                        &ready_msg,
+                        LogFields {
+                            outcome: Some("update_staged"),
+                            ..Default::default()
+                        },
+                    );
+                    let mut state = ui.lock().unwrap_or_else(|e| e.into_inner());
+                    state.update = Some(info);
+                    state.update_ready = true;
+                    state.dirty = true;
+                }
+                Err(err) => {
+                    let warn = format!("Silent background update failed for v{version}: {err}");
+                    service.logger.log(
+                        "WARNING",
+                        &warn,
+                        LogFields {
+                            outcome: Some("update_download_error"),
+                            ..Default::default()
+                        },
+                    );
+                    let mut state = ui.lock().unwrap_or_else(|e| e.into_inner());
+                    state.update = Some(info);
+                    state.dirty = true;
+                }
             }
-            state.dirty = true;
-            drop(state);
-            let msg = format!("Update available: v{version}");
+        } else {
+            let msg = format!("Update available (portable): v{version}");
             service.logger.log(
                 "INFO",
                 &msg,
@@ -233,20 +278,9 @@ fn spawn_update_check(
                     ..Default::default()
                 },
             );
-            if let Err(err) =
-                show_update_toast(&app_root, &version, can_in_app, toast_tx, wake_hwnd)
-            {
-                log_toast_error(&service, &err);
-            }
-        } else if manual {
-            state.update_check_feedback = Some("Mới nhất".to_string());
+            let mut state = ui.lock().unwrap_or_else(|e| e.into_inner());
+            state.update = Some(info);
             state.dirty = true;
-            drop(state);
-            let body = format!("Phiên bản hiện tại: v{APP_VERSION}");
-            if let Err(err) = show_info_toast(&app_root, "CapyFi đã ở bản mới nhất", &body)
-            {
-                log_toast_error(&service, &err);
-            }
         }
         wake_ui(wake_hwnd);
     });
@@ -361,16 +395,8 @@ pub fn run_tray(
         wake_hwnd,
     );
 
-    let (toast_tx, toast_rx) = mpsc::channel::<()>();
     if initial_check_updates {
-        spawn_update_check(
-            Arc::clone(&service),
-            Arc::clone(&ui),
-            app_root.clone(),
-            toast_tx.clone(),
-            wake_hwnd,
-            false,
-        );
+        spawn_update_check(Arc::clone(&service), Arc::clone(&ui), wake_hwnd);
     }
     maybe_show_welcome_toast(&service, &app_root, &log_path);
 
@@ -385,10 +411,6 @@ pub fn run_tray(
             if msg.message != WM_APP_WAKE {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
-            }
-
-            while toast_rx.try_recv().is_ok() {
-                trigger_update_download(&service, &ui, wake_hwnd);
             }
 
             while let Ok(event) = menu_rx.try_recv() {
@@ -408,27 +430,6 @@ pub fn run_tray(
                     open_path(&app_root);
                 } else if id == &tray_menu.update_item.id().0 {
                     trigger_update_download(&service, &ui, wake_hwnd);
-                } else if id == &tray_menu.check_update_now_item.id().0 {
-                    let should_check = {
-                        let mut state = ui.lock().unwrap_or_else(|e| e.into_inner());
-                        if state.checking_updates || state.update_downloading {
-                            false
-                        } else {
-                            state.checking_updates = true;
-                            state.dirty = true;
-                            true
-                        }
-                    };
-                    if should_check {
-                        spawn_update_check(
-                            Arc::clone(&service),
-                            Arc::clone(&ui),
-                            app_root.clone(),
-                            toast_tx.clone(),
-                            wake_hwnd,
-                            true,
-                        );
-                    }
                 } else if id == &tray_menu.autostart_item.id().0 {
                     let target = !is_autostart_enabled();
                     match set_autostart(target) {
@@ -469,14 +470,7 @@ pub fn run_tray(
                     tray_menu.update_toggle_item.set_checked(enabled);
                     let _ = persist_check_updates(&config_path, enabled);
                     if enabled {
-                        spawn_update_check(
-                            Arc::clone(&service),
-                            Arc::clone(&ui),
-                            app_root.clone(),
-                            toast_tx.clone(),
-                            wake_hwnd,
-                            false,
-                        );
+                        spawn_update_check(Arc::clone(&service), Arc::clone(&ui), wake_hwnd);
                     }
                 } else if let Some((profile_name, check_item)) = tray_menu.profile_items.get(id) {
                     let now_enabled = service.toggle_profile(profile_name);

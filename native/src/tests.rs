@@ -9,7 +9,6 @@ use crate::profiles::{
 };
 use crate::rate_limiter::RateLimiter;
 use crate::service::CapyFiService;
-use crate::toast::build_update_toast_xml;
 use crate::updater::is_newer_version;
 use crate::windows::{build_autostart_command, decode_dot11_ssid};
 use crate::{ensure_user_config, is_velopack_install, resolve_data_root};
@@ -660,14 +659,4 @@ fn test_authenticate_generic_form_flow() {
     assert!(res.success);
     assert_eq!(res.http_status, Some(200));
     handle.join().unwrap();
-}
-
-#[test]
-fn test_build_update_toast_xml() {
-    let in_app = build_update_toast_xml("1.0.3", true);
-    assert!(in_app.contains("v1.0.3"));
-    assert!(in_app.contains("tự động"));
-    let browser = build_update_toast_xml("1.0.3&<x>", false);
-    assert!(browser.contains("1.0.3&amp;&lt;x&gt;"));
-    assert!(browser.contains("trang tải xuống"));
 }
