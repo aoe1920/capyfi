@@ -1,0 +1,440 @@
+package com.aoe1920.capyfi.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.Build
+import android.os.IBinder
+import android.service.quicksettings.TileService
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.aoe1920.capyfi.BuildConfig
+import com.aoe1920.capyfi.R
+import com.aoe1920.capyfi.core.ConnectionState
+import com.aoe1920.capyfi.core.ConnectivityProbe
+import com.aoe1920.capyfi.core.DefaultConfig
+import com.aoe1920.capyfi.core.LogCategory
+import com.aoe1920.capyfi.core.NetworkClientFactory
+import com.aoe1920.capyfi.core.ProfileAuthenticator
+import com.aoe1920.capyfi.core.RateLimiter
+import com.aoe1920.capyfi.core.ServiceSnapshot
+import com.aoe1920.capyfi.data.LogStore
+import com.aoe1920.capyfi.data.PreferencesStore
+import com.aoe1920.capyfi.ui.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+class CapyFiService : Service() {
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private lateinit var prefs: PreferencesStore
+    private lateinit var logStore: LogStore
+    private lateinit var connectivityManager: ConnectivityManager
+    private val rateLimiter = RateLimiter()
+    private var monitorJob: Job? = null
+    private var wifiNetwork: Network? = null
+    private var lastWifiConnected = false
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            wifiNetwork = network
+            lastWifiConnected = true
+            rateLimiter.resetAllFailures()
+            triggerImmediateCheck()
+        }
+
+        override fun onLost(network: Network) {
+            if (wifiNetwork == network) {
+                wifiNetwork = null
+                lastWifiConnected = false
+                updateSnapshot(
+                    _snapshot.value.copy(
+                        state = if (prefs.paused) ConnectionState.PAUSED else ConnectionState.DISCONNECTED,
+                        activeSsid = null,
+                        activeProfileId = null,
+                        lastCheckedMs = System.currentTimeMillis()
+                    )
+                )
+                refreshNotification()
+                stopSelf()
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = PreferencesStore(this)
+        logStore = LogStore.getInstance(this)
+        connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        ensureNotificationChannel()
+        startForeground(NOTIFICATION_ID, buildNotification(_snapshot.value))
+
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .build()
+        runCatching { connectivityManager.registerNetworkCallback(request, networkCallback) }
+        startLoop()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_PAUSE -> {
+                prefs.paused = true
+                updateSnapshot(_snapshot.value.copy(state = ConnectionState.PAUSED))
+                logStore.append("Đã tạm dừng", "Tạm ngưng tự kiểm tra kết nối", LogCategory.SKIPPED)
+                refreshNotification()
+                requestTileUpdate(this)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_RESUME -> {
+                prefs.paused = false
+                rateLimiter.resetAllFailures()
+                triggerImmediateCheck()
+                requestTileUpdate(this)
+            }
+            ACTION_CHECK_NOW -> {
+                rateLimiter.resetAllFailures()
+                triggerImmediateCheck()
+            }
+            ACTION_STOP -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        monitorJob?.cancel()
+        runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
+        serviceScope.cancel()
+        requestTileUpdate(this)
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun startLoop() {
+        monitorJob?.cancel()
+        monitorJob = serviceScope.launch {
+            while (isActive) {
+                runCheckCycle(force = false)
+                delay(DefaultConfig.POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun triggerImmediateCheck() {
+        serviceScope.launch {
+            runCheckCycle(force = true)
+        }
+    }
+
+    private fun runCheckCycle(force: Boolean) {
+        if (prefs.paused) {
+            updateSnapshot(_snapshot.value.copy(state = ConnectionState.PAUSED))
+            refreshNotification()
+            return
+        }
+
+        val currentNetwork = wifiNetwork ?: findWifiNetwork()
+        if (currentNetwork == null && !WifiHelper.isWifiConnected(this)) {
+            lastWifiConnected = false
+            updateSnapshot(
+                _snapshot.value.copy(
+                    state = ConnectionState.DISCONNECTED,
+                    activeSsid = null,
+                    activeProfileId = null,
+                    lastCheckedMs = System.currentTimeMillis()
+                )
+            )
+            refreshNotification()
+            return
+        }
+        lastWifiConnected = true
+
+        val ssid = WifiHelper.getCurrentSsid(this)
+        val profiles = DefaultConfig.PROFILES.map {
+            it.copy(enabled = prefs.isProfileEnabled(it.id))
+        }
+        val matched = DefaultConfig.matchProfile(ssid, profiles)
+        val socketFactory = currentNetwork?.socketFactory
+
+        if (force) {
+            updateSnapshot(
+                _snapshot.value.copy(
+                    state = ConnectionState.CHECKING,
+                    activeSsid = ssid,
+                    activeProfileId = matched?.id
+                )
+            )
+            refreshNotification()
+        }
+
+        val probe = ConnectivityProbe(
+            client = NetworkClientFactory.createProbeClient(socketFactory = socketFactory),
+            userAgent = "CapyFi-Android/${BuildConfig.VERSION_NAME}"
+        )
+        val result = probe.check()
+        val now = System.currentTimeMillis()
+
+        if (result.online) {
+            val prevState = _snapshot.value.state
+            rateLimiter.recordSuccess(matched?.id ?: "default")
+            updateSnapshot(
+                ServiceSnapshot(
+                    state = ConnectionState.CONNECTED,
+                    activeSsid = ssid ?: matched?.subtitle,
+                    activeProfileId = matched?.id,
+                    lastCheckedMs = now,
+                    lastLatencyMs = result.latencyMs,
+                    lastDebugDetail = "HTTP ${result.httpStatus ?: 204} OK (${result.latencyMs} ms)"
+                )
+            )
+            if (prevState != ConnectionState.CONNECTED || force) {
+                logStore.append(
+                    title = "Đã kết nối",
+                    detail = ssid ?: matched?.title ?: "Wi-Fi",
+                    category = LogCategory.CONNECTED,
+                    latencyMs = result.latencyMs
+                )
+            }
+            refreshNotification()
+            return
+        }
+
+        if (matched == null) {
+            updateSnapshot(
+                _snapshot.value.copy(
+                    state = ConnectionState.DISCONNECTED,
+                    activeSsid = ssid,
+                    activeProfileId = null,
+                    lastCheckedMs = now,
+                    lastLatencyMs = result.latencyMs,
+                    lastDebugDetail = "Không khớp hồ sơ Wi-Fi (HTTP ${result.httpStatus ?: "-"})"
+                )
+            )
+            if (force) {
+                logStore.append(
+                    title = if (ssid.isNullOrBlank()) "Chưa kết nối Wi-Fi" else "Không thuộc hồ sơ tự động",
+                    detail = ssid ?: "Tự động bỏ qua",
+                    category = LogCategory.SKIPPED
+                )
+            }
+            refreshNotification()
+            return
+        }
+
+        val decision = rateLimiter.canAttempt(matched.id, matched.cooldownSeconds)
+        if (!force && !decision.allowed) {
+            updateSnapshot(
+                _snapshot.value.copy(
+                    state = ConnectionState.ERROR,
+                    activeSsid = ssid,
+                    activeProfileId = matched.id,
+                    lastCheckedMs = now,
+                    lastLatencyMs = result.latencyMs,
+                    lastDebugDetail = "Chờ cooldown ${decision.waitSeconds.toInt()}s"
+                )
+            )
+            refreshNotification()
+            return
+        }
+
+        updateSnapshot(
+            _snapshot.value.copy(
+                state = ConnectionState.RECONNECTING,
+                activeSsid = ssid,
+                activeProfileId = matched.id,
+                lastCheckedMs = now
+            )
+        )
+        refreshNotification()
+
+        val authenticator = ProfileAuthenticator(
+            userAgent = "Mozilla/5.0 (Linux; Android) CapyFi/${BuildConfig.VERSION_NAME}",
+            socketFactory = socketFactory
+        )
+        val authResult = authenticator.authenticate(matched, result.redirectUrl)
+        val afterAuth = probe.check()
+        val finishTime = System.currentTimeMillis()
+
+        if (authResult.success && afterAuth.online) {
+            rateLimiter.recordSuccess(matched.id)
+            updateSnapshot(
+                ServiceSnapshot(
+                    state = ConnectionState.CONNECTED,
+                    activeSsid = ssid ?: matched.subtitle,
+                    activeProfileId = matched.id,
+                    lastCheckedMs = finishTime,
+                    lastLatencyMs = afterAuth.latencyMs,
+                    lastDebugDetail = authResult.detail
+                )
+            )
+            logStore.append(
+                title = "Tự kết nối lại thành công",
+                detail = ssid ?: matched.title,
+                category = LogCategory.CONNECTED,
+                latencyMs = afterAuth.latencyMs
+            )
+        } else {
+            val waitSec = rateLimiter.recordFailure(matched.id, matched.cooldownSeconds).toInt()
+            updateSnapshot(
+                ServiceSnapshot(
+                    state = ConnectionState.ERROR,
+                    activeSsid = ssid ?: matched.subtitle,
+                    activeProfileId = matched.id,
+                    lastCheckedMs = finishTime,
+                    lastLatencyMs = afterAuth.latencyMs,
+                    lastDebugDetail = authResult.detail
+                )
+            )
+            logStore.append(
+                title = "Đăng nhập thất bại (chờ ${waitSec}s)",
+                detail = ssid ?: matched.title,
+                category = LogCategory.ERROR
+            )
+        }
+        refreshNotification()
+    }
+
+    private fun findWifiNetwork(): Network? {
+        @Suppress("DEPRECATION")
+        return connectivityManager.allNetworks.firstOrNull { network ->
+            connectivityManager.getNetworkCapabilities(network)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        }
+    }
+
+    private fun ensureNotificationChannel() {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Trạng thái kết nối",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Hiển thị trạng thái CapyFi khi đang chạy nền"
+            setShowBadge(false)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun refreshNotification() {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(NOTIFICATION_ID, buildNotification(_snapshot.value))
+        requestTileUpdate(this)
+    }
+
+    private fun buildNotification(snap: ServiceSnapshot): Notification {
+        val openIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val pauseOrResumeIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, CapyFiService::class.java).apply {
+                action = if (snap.state == ConnectionState.PAUSED) ACTION_RESUME else ACTION_PAUSE
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val checkIntent = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, CapyFiService::class.java).apply {
+                action = ACTION_CHECK_NOW
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val contentText = when (snap.state) {
+            ConnectionState.CONNECTED -> "Đã kết nối · ${snap.activeSsid ?: "Wi-Fi"}"
+            ConnectionState.CHECKING -> "Đang kiểm tra kết nối..."
+            ConnectionState.RECONNECTING -> "Đang tự kết nối lại..."
+            ConnectionState.PAUSED -> "Đã tạm dừng"
+            ConnectionState.ERROR -> "Chưa thể đăng nhập · ${snap.activeSsid ?: "Wi-Fi"}"
+            ConnectionState.DISCONNECTED -> "Đang chờ kết nối Wi-Fi"
+        }
+
+        val toggleLabel = if (snap.state == ConnectionState.PAUSED) "Tiếp tục" else "Tạm dừng"
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_capyfi)
+            .setContentTitle("CapyFi")
+            .setContentText(contentText)
+            .setContentIntent(openIntent)
+            .setOngoing(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .addAction(0, toggleLabel, pauseOrResumeIntent)
+            .addAction(0, "Kiểm tra lại", checkIntent)
+            .build()
+    }
+
+    companion object {
+        const val CHANNEL_ID = "capyfi_status"
+        const val NOTIFICATION_ID = 1001
+        const val ACTION_START = "com.aoe1920.capyfi.START"
+        const val ACTION_PAUSE = "com.aoe1920.capyfi.PAUSE"
+        const val ACTION_RESUME = "com.aoe1920.capyfi.RESUME"
+        const val ACTION_CHECK_NOW = "com.aoe1920.capyfi.CHECK_NOW"
+        const val ACTION_STOP = "com.aoe1920.capyfi.STOP"
+
+        private val _snapshot = MutableStateFlow(ServiceSnapshot())
+        val snapshot: StateFlow<ServiceSnapshot> = _snapshot.asStateFlow()
+
+        fun updateSnapshot(next: ServiceSnapshot) {
+            _snapshot.value = next
+        }
+
+        fun startOrAction(context: Context, action: String) {
+            val prefs = PreferencesStore(context)
+            if (action == ACTION_START && (prefs.paused || !WifiHelper.isWifiConnected(context))) {
+                updateSnapshot(
+                    _snapshot.value.copy(
+                        state = if (prefs.paused) ConnectionState.PAUSED else ConnectionState.DISCONNECTED,
+                        activeSsid = WifiHelper.getCurrentSsid(context)
+                    )
+                )
+                return
+            }
+            val intent = Intent(context, CapyFiService::class.java).apply { this.action = action }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ContextCompat.startForegroundService(context, intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun requestTileUpdate(context: Context) {
+            runCatching {
+                TileService.requestListeningState(
+                    context,
+                    ComponentName(context, CapyFiTileService::class.java)
+                )
+            }
+        }
+    }
+}
