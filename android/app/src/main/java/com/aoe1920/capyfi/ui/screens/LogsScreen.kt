@@ -20,7 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -57,7 +57,7 @@ import java.util.Locale
 fun LogsScreen(
     entries: List<LogEntry>,
     onBack: () -> Unit,
-    onCopyLogs: (List<LogEntry>) -> Unit,
+    onShareLogs: (List<LogEntry>) -> Unit,
     onClearLogs: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -103,19 +103,22 @@ fun LogsScreen(
                 modifier = Modifier.weight(1f)
             )
             Box {
-                IconButton(
-                    onClick = { onCopyLogs(filtered) },
-                    modifier = Modifier.combinedClickable(
-                        onClick = { onCopyLogs(filtered) },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            showMenu = true
-                        }
-                    )
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .combinedClickable(
+                            onClick = { onShareLogs(filtered) },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showMenu = true
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
-                        contentDescription = "Sao chép nhật ký",
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = "Chia sẻ nhật ký",
                         tint = colors.textSecondary
                     )
                 }

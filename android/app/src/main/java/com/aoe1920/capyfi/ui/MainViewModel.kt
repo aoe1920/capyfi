@@ -1,9 +1,6 @@
 package com.aoe1920.capyfi.ui
 
 import android.app.Application
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -170,12 +167,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun copyLogs(items: List<LogEntry>) {
+    fun shareLogs(items: List<LogEntry>) {
         val ctx = getApplication<Application>()
-        val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        if (items.isEmpty()) {
+            _snackbar.tryEmit("Chưa có nhật ký để chia sẻ")
+            return
+        }
         val text = logStore.formatForClipboard(items)
-        clipboard.setPrimaryClip(ClipData.newPlainText("CapyFi Logs", text))
-        _snackbar.tryEmit("Đã sao chép nhật ký")
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "CapyFi Logs")
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        val chooser = Intent.createChooser(sendIntent, "Chia sẻ nhật ký")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { ctx.startActivity(chooser) }
+            .onFailure { _snackbar.tryEmit("Không thể mở chia sẻ") }
     }
 
     fun clearLogs() {

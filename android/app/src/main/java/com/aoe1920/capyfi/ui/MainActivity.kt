@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
                             LogsScreen(
                                 entries = logs,
                                 onBack = { navController.popBackStack() },
-                                onCopyLogs = viewModel::copyLogs,
+                                onShareLogs = viewModel::shareLogs,
                                 onClearLogs = viewModel::clearLogs
                             )
                         }
