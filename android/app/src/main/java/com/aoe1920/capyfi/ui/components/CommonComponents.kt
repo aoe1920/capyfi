@@ -2,7 +2,7 @@ package com.aoe1920.capyfi.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -30,11 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,7 +49,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.PathParser
 import com.aoe1920.capyfi.R
 import com.aoe1920.capyfi.ui.theme.CapyFiTheme
-import kotlinx.coroutines.launch
 
 @Composable
 fun ElasticSlimeSwitch(
@@ -138,23 +133,6 @@ fun ElasticGliderTabs(
 ) {
     val colors = CapyFiTheme.colors
     val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
-    var previousIndex by remember { mutableIntStateOf(selectedIndex) }
-    var movingRight by remember { mutableStateOf(true) }
-    val wobble = remember { Animatable(1f) }
-    var pressedIndex by remember { mutableIntStateOf(-1) }
-
-    LaunchedEffect(selectedIndex) {
-        if (selectedIndex != previousIndex) {
-            movingRight = selectedIndex > previousIndex
-            previousIndex = selectedIndex
-            wobble.snapTo(1.26f)
-            wobble.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.40f, stiffness = 300f)
-            )
-        }
-    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -167,41 +145,17 @@ fun ElasticGliderTabs(
     ) {
         val count = options.size.coerceAtLeast(1)
         val segmentWidth = maxWidth / count
-        val targetLeft = segmentWidth * selectedIndex
-        val targetRight = targetLeft + segmentWidth
-
-        val leftEdge by animateDpAsState(
-            targetValue = targetLeft,
-            animationSpec = spring(
-                dampingRatio = if (movingRight) 0.56f else 0.44f,
-                stiffness = if (movingRight) 260f else 520f
-            ),
-            label = "gliderLeft"
+        val gliderOffset by animateDpAsState(
+            targetValue = segmentWidth * selectedIndex,
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+            label = "gliderOffset"
         )
-        val rightEdge by animateDpAsState(
-            targetValue = targetRight,
-            animationSpec = spring(
-                dampingRatio = if (movingRight) 0.44f else 0.56f,
-                stiffness = if (movingRight) 520f else 260f
-            ),
-            label = "gliderRight"
-        )
-
-        val gliderLeft = minOf(leftEdge, rightEdge)
-        val gliderWidth = (maxOf(leftEdge, rightEdge) - gliderLeft).coerceAtLeast(segmentWidth)
-        val isPressingActive = pressedIndex == selectedIndex
-        val activeScaleX = (if (isPressingActive) 1.07f else 1f) * wobble.value.coerceIn(0.92f, 1.28f)
-        val activeScaleY = (if (isPressingActive) 0.86f else 1f) * (2f - wobble.value).coerceIn(0.78f, 1.12f)
 
         Box(
             modifier = Modifier
-                .offset(x = gliderLeft)
-                .width(gliderWidth)
+                .offset(x = gliderOffset)
+                .width(segmentWidth)
                 .fillMaxHeight()
-                .graphicsLayer {
-                    scaleX = activeScaleX
-                    scaleY = activeScaleY
-                }
                 .clip(CircleShape)
                 .background(colors.primaryContainer)
         )
@@ -209,15 +163,6 @@ fun ElasticGliderTabs(
         Row(modifier = Modifier.fillMaxSize()) {
             options.forEachIndexed { index, label ->
                 val active = index == selectedIndex
-                val interactionSource = remember { MutableInteractionSource() }
-                val pressed by interactionSource.collectIsPressedAsState()
-                LaunchedEffect(pressed) {
-                    if (pressed) {
-                        pressedIndex = index
-                    } else if (pressedIndex == index) {
-                        pressedIndex = -1
-                    }
-                }
                 val textColor by animateColorAsState(
                     targetValue = if (active) colors.onPrimaryContainer else colors.textSecondary,
                     animationSpec = tween(180),
@@ -229,20 +174,12 @@ fun ElasticGliderTabs(
                         .fillMaxHeight()
                         .clip(CircleShape)
                         .clickable(
-                            interactionSource = interactionSource,
+                            interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             if (index != selectedIndex) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onSelect(index)
-                            } else {
-                                scope.launch {
-                                    wobble.snapTo(1.22f)
-                                    wobble.animateTo(
-                                        targetValue = 1f,
-                                        animationSpec = spring(dampingRatio = 0.36f, stiffness = 320f)
-                                    )
-                                }
                             }
                         },
                     contentAlignment = Alignment.Center
