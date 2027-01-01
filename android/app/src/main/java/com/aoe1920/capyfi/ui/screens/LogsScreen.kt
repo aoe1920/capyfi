@@ -127,10 +127,10 @@ fun LogsScreen(
                     onDismissRequest = { showMenu = false }
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Sao chép nhật ký") },
+                        text = { Text("Chia sẻ nhật ký") },
                         onClick = {
                             showMenu = false
-                            onCopyLogs(filtered)
+                            onShareLogs(filtered)
                         }
                     )
                     DropdownMenuItem(
