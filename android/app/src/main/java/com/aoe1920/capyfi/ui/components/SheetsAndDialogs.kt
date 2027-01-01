@@ -346,7 +346,7 @@ fun PermissionsBottomSheet(
                 color = colors.textPrimary
             )
             Text(
-                text = "CapyFi cần 3 quyền cơ bản để tự nhận diện đúng tên Wi-Fi và giữ kết nối ổn định.",
+                text = "CapyFi cần các quyền cơ bản để có thể hoạt động ổn định.",
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
                 color = colors.textSecondary
