@@ -108,28 +108,23 @@ jobs:
           $tag = "${{ steps.meta.outputs.tag }}"
           $prevTag = git describe --tags --abbrev=0 "${tag}^" 2>$null
           if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($prevTag)) {
-            $logLines = git log -n 15 --no-merges --pretty=format:"- %s"
+            $rawLines = git log -n 15 --no-merges --pretty=format:"%s"
           } else {
-            $logLines = git log "$prevTag..HEAD" --no-merges --pretty=format:"- %s"
+            $rawLines = git log "$prevTag..HEAD" --no-merges --pretty=format:"%s"
           }
+          $logLines = $rawLines |
+            Where-Object { $_ -and $_ -notmatch '^chore:\s*bump version' } |
+            ForEach-Object { "- $_" }
           if (-not $logLines) {
             $logLines = @("- Maintenance release")
           }
           $changelog = ($logLines -join "`n")
 
-          $setupSize = [math]::Round((Get-Item "dist\velopack\CapyFi-win-Setup.exe").Length / 1MB, 2)
-          $portableSize = [math]::Round((Get-Item "dist\velopack\CapyFi-win-Portable.zip").Length / 1MB, 2)
-
           $notes = @"
-          ### Downloads
-          - **``CapyFi-win-Setup.exe``** ($setupSize MB) — Windows installer (auto-update)
-          - **``CapyFi-win-Portable.zip``** ($portableSize MB) — Windows portable
-          - **``CapyFi-android.apk``** — Android 8.0+ (signed APK)
-
           ### Changes
           $changelog
 
-          > If Windows SmartScreen warns, click **More info → Run anyway**.
+          > Windows: ``CapyFi-win-Setup.exe`` · ``CapyFi-win-Portable.zip`` | Android: ``CapyFi-android.apk``
           "@
 
           $notes | Set-Content -Path "dist\release_notes.md" -Encoding utf8

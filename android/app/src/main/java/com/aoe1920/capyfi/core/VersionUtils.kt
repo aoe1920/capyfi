@@ -51,6 +51,7 @@ object VersionUtils {
             if (line.isEmpty()) continue
             if (headingRegex.containsMatchIn(line)) continue
             if (fullChangelogRegex.containsMatchIn(line)) continue
+            if (line.startsWith(">") || line.startsWith("|") || line.startsWith("---")) continue
             val stripped = line
                 .replace(bulletPrefixRegex, "")
                 .replace(prSuffixRegex, "")
