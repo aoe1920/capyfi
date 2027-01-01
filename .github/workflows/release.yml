@@ -124,7 +124,8 @@ jobs:
           ### Changes
           $changelog
 
-          > Windows: ``CapyFi-win-Setup.exe`` · ``CapyFi-win-Portable.zip`` | Android: ``CapyFi-android.apk``
+          > Windows: ``CapyFi-win-Setup.exe`` · ``CapyFi-win-Portable.zip``  
+          > Android: ``CapyFi-android.apk``
           "@
 
           $notes | Set-Content -Path "dist\release_notes.md" -Encoding utf8
