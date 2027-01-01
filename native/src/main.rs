@@ -64,7 +64,14 @@ fn resolve_runtime_path(raw: &Path, data_root: &Path) -> PathBuf {
 }
 
 fn main() {
-    velopack::VelopackApp::build().run();
+    velopack::VelopackApp::build()
+        .on_after_install_fast_callback(|_| {
+            let _ = windows::set_autostart(true);
+        })
+        .on_before_uninstall_fast_callback(|_| {
+            let _ = windows::set_autostart(false);
+        })
+        .run();
 
     let args: Vec<String> = env::args().collect();
     let once_mode = args.iter().any(|a| a == "--once");
