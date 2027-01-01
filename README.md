@@ -48,6 +48,6 @@
 ---
 
 <div align="center">
-  <sub>Không thu thập dữ liệu · Không quảng cáo · Phát hành theo giấy phép <a href="LICENSE">MIT</a></sub><br />
+  <sub>Phát hành theo giấy phép <a href="LICENSE">MIT</a></sub><br />
   <sub>© 2027 CapyFi · <a href="https://github.com/aoe1920/capyfi">aoe1920</a></sub>
 </div>
