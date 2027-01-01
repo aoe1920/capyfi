@@ -426,8 +426,6 @@ pub fn run_tray(
                     open_path(&log_path);
                 } else if id == &tray_menu.config_item.id().0 {
                     open_path(&config_path);
-                } else if id == &tray_menu.folder_item.id().0 {
-                    open_path(&app_root);
                 } else if id == &tray_menu.update_item.id().0 {
                     trigger_update_download(&service, &ui, wake_hwnd);
                 } else if id == &tray_menu.autostart_item.id().0 {

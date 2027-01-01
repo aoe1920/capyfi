@@ -147,7 +147,6 @@ pub struct TrayMenu {
     pub quit_item: MenuItem,
     pub log_item: MenuItem,
     pub config_item: MenuItem,
-    pub folder_item: MenuItem,
     pub autostart_item: CheckMenuItem,
     pub update_toggle_item: CheckMenuItem,
     pub profile_items: HashMap<String, (String, CheckMenuItem)>,
@@ -179,7 +178,6 @@ impl TrayMenu {
         let more_submenu = Submenu::new("Khác", true);
         let log_item = MenuItem::new("Nhật ký", true, None);
         let config_item = MenuItem::new("Cấu hình", true, None);
-        let folder_item = MenuItem::new("Thư mục cài đặt", true, None);
         let autostart_item =
             CheckMenuItem::new("Khởi động cùng Windows", true, is_autostart_enabled(), None);
         let update_toggle_item =
@@ -192,7 +190,6 @@ impl TrayMenu {
         let _ = more_submenu.append_items(&[
             &log_item,
             &config_item,
-            &folder_item,
             &PredefinedMenuItem::separator(),
             &autostart_item,
             &update_toggle_item,
@@ -221,7 +218,6 @@ impl TrayMenu {
             quit_item,
             log_item,
             config_item,
-            folder_item,
             autostart_item,
             update_toggle_item,
             profile_items,
