@@ -660,3 +660,48 @@ fn test_authenticate_generic_form_flow() {
     assert_eq!(res.http_status, Some(200));
     handle.join().unwrap();
 }
+
+#[test]
+fn test_service_caches_ssid_while_online() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let (base, handle) = spawn_http_server(3, |_, _| {
+        "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+    });
+    let dir = unique_temp_dir("ssid_cache");
+    let log_path = dir.join("capyfi.log");
+    let logger = Arc::new(RotatingLogger::new(log_path.clone(), 1024 * 64, 2));
+    let cfg = AppConfig {
+        global_cfg: make_global_cfg(
+            format!("{base}/generate_204"),
+            format!("{base}/fallback"),
+            log_path,
+        ),
+        profiles: vec![],
+    };
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_ref = Arc::clone(&calls);
+    let service = CapyFiService::with_ssid_provider(
+        cfg,
+        logger,
+        Arc::new(move || {
+            calls_ref.fetch_add(1, Ordering::SeqCst);
+            Some("Home-WiFi".to_string())
+        }),
+    );
+
+    let first = service.run_cycle("tray_poll");
+    assert_eq!(first.ssid.as_deref(), Some("Home-WiFi"));
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    let second = service.run_cycle("tray_poll");
+    assert_eq!(second.ssid.as_deref(), Some("Home-WiFi"));
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    let third = service.run_cycle("wlan_event");
+    assert_eq!(third.ssid.as_deref(), Some("Home-WiFi"));
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+    handle.join().unwrap();
+    let _ = fs::remove_dir_all(&dir);
+}

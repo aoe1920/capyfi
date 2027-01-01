@@ -19,6 +19,8 @@ struct ServiceState {
     rate_limiter: RateLimiter,
     enabled_profiles: HashSet<String>,
     last_outcome: Option<String>,
+    cached_ssid: Option<String>,
+    ssid_dirty: bool,
 }
 
 pub struct CapyFiService {
@@ -61,6 +63,8 @@ impl CapyFiService {
                 rate_limiter,
                 enabled_profiles,
                 last_outcome: None,
+                cached_ssid: None,
+                ssid_dirty: true,
             }),
             cycle_lock: Mutex::new(()),
         }
@@ -115,12 +119,30 @@ impl CapyFiService {
             || matches!(trigger_reason, "cli_once" | "tray_manual" | "tray_resume")
     }
 
+    fn resolve_ssid(&self, force_refresh: bool) -> Option<String> {
+        if !force_refresh {
+            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if !state.ssid_dirty {
+                return state.cached_ssid.clone();
+            }
+        }
+        let fresh = (self.ssid_provider)();
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.cached_ssid = fresh.clone();
+        state.ssid_dirty = false;
+        fresh
+    }
+
     pub fn run_cycle(&self, trigger_reason: &str) -> CycleOutcome {
         let _cycle = self.cycle_lock.lock().unwrap_or_else(|e| e.into_inner());
         let probe_result = self.probe.check();
+        let force_ssid_refresh = matches!(
+            trigger_reason,
+            "wlan_event" | "tray_manual" | "tray_resume" | "cli_once"
+        );
 
         if probe_result.online {
-            let active_ssid = (self.ssid_provider)();
+            let active_ssid = self.resolve_ssid(force_ssid_refresh);
             let (outcome_status, log_message) = if let Some(ref ssid) = active_ssid {
                 if let Some(profile) = self.config.match_profile(ssid) {
                     let enabled = {
@@ -172,7 +194,7 @@ impl CapyFiService {
             };
         }
 
-        let Some(active_ssid) = (self.ssid_provider)() else {
+        let Some(active_ssid) = self.resolve_ssid(true) else {
             let should_log = {
                 let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 let flag =

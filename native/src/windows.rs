@@ -5,10 +5,11 @@ use std::sync::mpsc::Sender;
 use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, HANDLE};
 use windows_sys::Win32::NetworkManagement::WiFi::{
     wlan_interface_state_connected, wlan_intf_opcode_current_connection,
-    wlan_notification_acm_connection_complete, WlanCloseHandle, WlanEnumInterfaces, WlanFreeMemory,
-    WlanOpenHandle, WlanQueryInterface, WlanRegisterNotification, L2_NOTIFICATION_DATA,
-    WLAN_CONNECTION_ATTRIBUTES, WLAN_INTERFACE_INFO_LIST, WLAN_NOTIFICATION_SOURCE_ACM,
-    WLAN_NOTIFICATION_SOURCE_NONE, WLAN_OPCODE_VALUE_TYPE,
+    wlan_notification_acm_connection_complete, wlan_notification_acm_disconnected, WlanCloseHandle,
+    WlanEnumInterfaces, WlanFreeMemory, WlanOpenHandle, WlanQueryInterface,
+    WlanRegisterNotification, L2_NOTIFICATION_DATA, WLAN_CONNECTION_ATTRIBUTES,
+    WLAN_INTERFACE_INFO_LIST, WLAN_NOTIFICATION_SOURCE_ACM, WLAN_NOTIFICATION_SOURCE_NONE,
+    WLAN_OPCODE_VALUE_TYPE,
 };
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
@@ -49,7 +50,8 @@ unsafe extern "system" fn wlan_notification_callback(
     }
     let event = &*data;
     if event.NotificationSource == WLAN_NOTIFICATION_SOURCE_ACM
-        && event.NotificationCode == wlan_notification_acm_connection_complete as u32
+        && (event.NotificationCode == wlan_notification_acm_connection_complete as u32
+            || event.NotificationCode == wlan_notification_acm_disconnected as u32)
     {
         let sender = &*(context as *const Sender<()>);
         let _ = sender.send(());
