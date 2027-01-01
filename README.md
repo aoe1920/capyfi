@@ -9,18 +9,18 @@ Tự động đăng nhập lại Wi-Fi captive portal khi phiên kết nối h�
 <br />
 
 <a href="https://github.com/aoe1920/capyfi/releases/latest/download/CapyFi-win-Setup.exe">
-  <img src="https://img.shields.io/badge/Tải_cho_Windows-16A34A?style=for-the-badge&logo=windows11&logoColor=white" alt="Tải cho Windows" height="40" />
+  <img src="https://img.shields.io/badge/Download_for_Windows-16A34A?style=for-the-badge&logo=windows11&logoColor=white" alt="Download for Windows" height="40" />
 </a>
 &nbsp;
-<img src="https://img.shields.io/badge/Android-Sắp_ra_mắt-52525B?style=for-the-badge&logo=android&logoColor=white" alt="Android sắp ra mắt" height="40" />
+<img src="https://img.shields.io/badge/Android-Coming_Soon-52525B?style=for-the-badge&logo=android&logoColor=white" alt="Android Coming Soon" height="40" />
 
 <br />
 <br />
 
-[![release](https://img.shields.io/github/v/release/aoe1920/capyfi?style=flat-square&label=phiên%20bản&labelColor=18181b&color=16a34a)](https://github.com/aoe1920/capyfi/releases/latest)
+[![release](https://img.shields.io/github/v/release/aoe1920/capyfi?style=flat-square&label=release&labelColor=18181b&color=16a34a)](https://github.com/aoe1920/capyfi/releases/latest)
 [![ci](https://img.shields.io/github/actions/workflow/status/aoe1920/capyfi/ci.yml?style=flat-square&label=ci&labelColor=18181b)](https://github.com/aoe1920/capyfi/actions/workflows/ci.yml)
-[![downloads](https://img.shields.io/github/downloads/aoe1920/capyfi/total?style=flat-square&label=lượt%20tải&labelColor=18181b&color=2563eb)](https://github.com/aoe1920/capyfi/releases/latest)
-[![license](https://img.shields.io/github/license/aoe1920/capyfi?style=flat-square&label=giấy%20phép&labelColor=18181b&color=52525b)](LICENSE)
+[![downloads](https://img.shields.io/github/downloads/aoe1920/capyfi/total?style=flat-square&label=downloads&labelColor=18181b&color=2563eb)](https://github.com/aoe1920/capyfi/releases/latest)
+[![license](https://img.shields.io/github/license/aoe1920/capyfi?style=flat-square&label=license&labelColor=18181b&color=52525b)](LICENSE)
 
 </div>
 
