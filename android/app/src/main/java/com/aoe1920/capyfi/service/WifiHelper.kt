@@ -1,15 +1,19 @@
 package com.aoe1920.capyfi.service
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
+import android.provider.Settings
 import androidx.core.content.ContextCompat
 
 data class PermissionStatus(
@@ -87,6 +91,60 @@ object WifiHelper {
             notificationGranted = hasNotificationPermission(context),
             batteryUnrestricted = isBatteryUnrestricted(context)
         )
+    }
+
+    fun openAutostartSettings(context: Context) {
+        val candidates = listOf(
+            Intent().setComponent(
+                ComponentName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity"
+                )
+            ),
+            Intent().setComponent(
+                ComponentName(
+                    "com.coloros.safecenter",
+                    "com.coloros.safecenter.permission.startup.StartupAppListActivity"
+                )
+            ),
+            Intent().setComponent(
+                ComponentName(
+                    "com.oppo.safe",
+                    "com.oppo.safe.permission.startup.StartupAppListActivity"
+                )
+            ),
+            Intent().setComponent(
+                ComponentName(
+                    "com.vivo.permissionmanager",
+                    "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"
+                )
+            ),
+            Intent().setComponent(
+                ComponentName(
+                    "com.huawei.systemmanager",
+                    "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"
+                )
+            ),
+            Intent().setComponent(
+                ComponentName(
+                    "com.asus.mobilemanager",
+                    "com.asus.mobilemanager.autostart.AutoStartActivity"
+                )
+            )
+        )
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val resolved = context.packageManager.resolveActivity(intent, 0)
+            if (resolved != null) {
+                val started = runCatching { context.startActivity(intent) }.isSuccess
+                if (started) return
+            }
+        }
+        val appInfoIntent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(appInfoIntent) }
     }
 
     private fun cleanSsid(raw: String?): String? {

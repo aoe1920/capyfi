@@ -31,7 +31,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,6 +57,24 @@ import com.aoe1920.capyfi.core.UpdateInfo
 import com.aoe1920.capyfi.core.VersionUtils
 import com.aoe1920.capyfi.service.PermissionStatus
 import com.aoe1920.capyfi.ui.theme.CapyFiTheme
+
+@Composable
+private fun CompactSheetHandle() {
+    val colors = CapyFiTheme.colors
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp, bottom = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 32.dp, height = 4.dp)
+                .clip(CircleShape)
+                .background(colors.divider)
+        )
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -98,12 +115,7 @@ fun UpdateBottomSheet(
         sheetState = sheetState,
         containerColor = colors.card,
         contentColor = colors.textPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = colors.divider,
-                modifier = Modifier.padding(top = 8.dp, bottom = 0.dp)
-            )
-        }
+        dragHandle = { CompactSheetHandle() }
     ) {
         Column(
             modifier = Modifier
@@ -318,12 +330,7 @@ fun PermissionsBottomSheet(
         sheetState = sheetState,
         containerColor = colors.card,
         contentColor = colors.textPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = colors.divider,
-                modifier = Modifier.padding(top = 8.dp, bottom = 0.dp)
-            )
-        }
+        dragHandle = { CompactSheetHandle() }
     ) {
         Column(
             modifier = Modifier
@@ -471,12 +478,7 @@ fun MitLicenseBottomSheet(onDismiss: () -> Unit) {
         sheetState = sheetState,
         containerColor = colors.card,
         contentColor = colors.textPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = colors.divider,
-                modifier = Modifier.padding(top = 8.dp, bottom = 0.dp)
-            )
-        }
+        dragHandle = { CompactSheetHandle() }
     ) {
         Column(
             modifier = Modifier
@@ -486,16 +488,10 @@ fun MitLicenseBottomSheet(onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "MIT License",
+                text = "Giấy phép MIT",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = colors.textPrimary
-            )
-            Text(
-                text = "Copyright (c) 2027 aoe1920",
-                fontSize = 13.sp,
-                fontFamily = FontFamily.Monospace,
-                color = colors.textSecondary
             )
             Column(
                 modifier = Modifier
@@ -505,23 +501,30 @@ fun MitLicenseBottomSheet(onDismiss: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:",
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
+                    text = "Bản quyền © 2027 aoe1920",
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = "Cấp phép miễn phí cho bất kỳ ai nhận được bản sao phần mềm và tài liệu đi kèm quyền sử dụng, sao chép, chỉnh sửa, hợp nhất, xuất bản, phân phối, cấp phép lại và/hoặc bán phần mềm không giới hạn.",
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
                     textAlign = TextAlign.Justify,
                     color = colors.textSecondary
                 )
                 Text(
-                    text = "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.",
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
+                    text = "Thông báo bản quyền và giấy phép này phải được giữ nguyên trong mọi bản sao hoặc phần quan trọng của phần mềm.",
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
                     textAlign = TextAlign.Justify,
                     color = colors.textSecondary
                 )
                 Text(
-                    text = "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
+                    text = "Phần mềm được cung cấp \"nguyên trạng\", không kèm bất kỳ bảo đảm nào. Tác giả không chịu trách nhiệm đối với mọi khiếu nại, thiệt hại hoặc nghĩa vụ phát sinh từ việc sử dụng phần mềm.",
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
                     textAlign = TextAlign.Justify,
                     color = colors.textSecondary
                 )
@@ -548,7 +551,6 @@ fun MitLicenseBottomSheet(onDismiss: () -> Unit) {
 fun DebugInfoBottomSheet(
     appVersion: String,
     activeSsid: String?,
-    lastDebugDetail: String,
     onDismiss: () -> Unit
 ) {
     val colors = CapyFiTheme.colors
@@ -560,12 +562,7 @@ fun DebugInfoBottomSheet(
         sheetState = sheetState,
         containerColor = colors.card,
         contentColor = colors.textPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = colors.divider,
-                modifier = Modifier.padding(top = 8.dp, bottom = 0.dp)
-            )
-        }
+        dragHandle = { CompactSheetHandle() }
     ) {
         Column(
             modifier = Modifier
@@ -582,9 +579,8 @@ fun DebugInfoBottomSheet(
             )
             DebugLine("Phiên bản", appVersion)
             DebugLine("Thiết bị", "${Build.MANUFACTURER} ${Build.MODEL}")
-            DebugLine("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · $abi")
+            DebugLine("Android", "${Build.VERSION.RELEASE} · $abi")
             DebugLine("SSID hiện tại", activeSsid ?: "Không xác định")
-            DebugLine("Phản hồi gần nhất", lastDebugDetail.ifBlank { "Chưa có dữ liệu" })
             Spacer(Modifier.height(4.dp))
             Button(
                 onClick = onDismiss,

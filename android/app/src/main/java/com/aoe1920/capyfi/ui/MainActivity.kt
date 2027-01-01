@@ -35,6 +35,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.aoe1920.capyfi.BuildConfig
+import com.aoe1920.capyfi.service.WifiHelper
 import com.aoe1920.capyfi.ui.components.DebugInfoBottomSheet
 import com.aoe1920.capyfi.ui.components.MitLicenseBottomSheet
 import com.aoe1920.capyfi.ui.components.PermissionsBottomSheet
@@ -62,7 +63,6 @@ class MainActivity : ComponentActivity() {
                 val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
                 val profiles by viewModel.profiles.collectAsStateWithLifecycle()
                 val logs by viewModel.logs.collectAsStateWithLifecycle()
-                val autoStart by viewModel.autoStart.collectAsStateWithLifecycle()
                 val autoCheckUpdates by viewModel.autoCheckUpdates.collectAsStateWithLifecycle()
                 val permissions by viewModel.permissions.collectAsStateWithLifecycle()
                 val showPermissions by viewModel.showPermissionsSheet.collectAsStateWithLifecycle()
@@ -133,14 +133,13 @@ class MainActivity : ComponentActivity() {
                         composable(ROUTE_SETTINGS) {
                             SettingsScreen(
                                 appVersion = BuildConfig.VERSION_NAME,
-                                autoStart = autoStart,
                                 autoCheckUpdates = autoCheckUpdates,
                                 permissions = permissions,
                                 onBack = { navController.popBackStack() },
-                                onToggleAutoStart = viewModel::setAutoStart,
                                 onToggleAutoCheckUpdates = viewModel::setAutoCheckUpdates,
                                 onCheckUpdatesNow = { viewModel.checkForUpdates(force = true) },
                                 onOpenPermissions = viewModel::openPermissionsSheet,
+                                onOpenAutostart = { WifiHelper.openAutostartSettings(this@MainActivity) },
                                 onOpenGitHub = viewModel::openGitHub,
                                 onOpenLicense = viewModel::openLicenseSheet,
                                 onVersionTap = viewModel::onVersionTap
@@ -192,7 +191,6 @@ class MainActivity : ComponentActivity() {
                     DebugInfoBottomSheet(
                         appVersion = BuildConfig.VERSION_NAME,
                         activeSsid = snapshot.activeSsid,
-                        lastDebugDetail = snapshot.lastDebugDetail,
                         onDismiss = viewModel::dismissDebugSheet
                     )
                 }

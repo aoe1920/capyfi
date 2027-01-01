@@ -28,12 +28,12 @@ import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,14 +64,13 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(
     appVersion: String,
-    autoStart: Boolean,
     autoCheckUpdates: Boolean,
     permissions: PermissionStatus,
     onBack: () -> Unit,
-    onToggleAutoStart: (Boolean) -> Unit,
     onToggleAutoCheckUpdates: (Boolean) -> Unit,
     onCheckUpdatesNow: () -> Unit,
     onOpenPermissions: () -> Unit,
+    onOpenAutostart: () -> Unit,
     onOpenGitHub: () -> Unit,
     onOpenLicense: () -> Unit,
     onVersionTap: () -> Unit,
@@ -114,15 +113,7 @@ fun SettingsScreen(
 
         SettingsSection(title = "Chung") {
             SettingsToggleRow(
-                icon = Icons.Rounded.Autorenew,
-                title = "Tự động khởi chạy",
-                subtitle = "Tự chạy lại khi mở máy hoặc tràn RAM",
-                checked = autoStart,
-                onCheckedChange = onToggleAutoStart
-            )
-            HorizontalDivider(color = colors.divider, thickness = 1.dp)
-            SettingsToggleRow(
-                icon = Icons.Rounded.CloudSync,
+                icon = Icons.Rounded.Update,
                 title = "Tự kiểm tra cập nhật",
                 subtitle = "Thông báo khi có phiên bản mới",
                 checked = autoCheckUpdates,
@@ -130,7 +121,7 @@ fun SettingsScreen(
             )
             HorizontalDivider(color = colors.divider, thickness = 1.dp)
             SettingsActionRow(
-                icon = Icons.Rounded.SystemUpdate,
+                icon = Icons.Rounded.CloudDownload,
                 title = "Kiểm tra cập nhật ngay",
                 subtitle = "Phiên bản hiện tại: $appVersion",
                 onClick = onCheckUpdatesNow
@@ -138,6 +129,14 @@ fun SettingsScreen(
         }
 
         SettingsSection(title = "Quyền chạy nền") {
+            SettingsActionRow(
+                icon = Icons.Rounded.Autorenew,
+                title = "Tự khởi chạy",
+                subtitle = "Mở cài đặt hệ thống",
+                onClick = onOpenAutostart,
+                showChevron = true
+            )
+            HorizontalDivider(color = colors.divider, thickness = 1.dp)
             PermissionStatusRow(
                 icon = Icons.Rounded.BatterySaver,
                 title = "Không tối ưu pin",
@@ -373,7 +372,8 @@ private fun SettingsActionRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    showChevron: Boolean = false
 ) {
     val colors = CapyFiTheme.colors
     Row(
@@ -404,6 +404,13 @@ private fun SettingsActionRow(
                 fontSize = 13.sp,
                 color = colors.textSecondary,
                 maxLines = 1
+            )
+        }
+        if (showChevron) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = colors.textSecondary
             )
         }
     }

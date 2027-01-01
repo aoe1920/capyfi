@@ -290,142 +290,160 @@ class CapyFiService : Service() {
             ),
             userAgent = "CapyFi-Android/${BuildConfig.VERSION_NAME}"
         )
-        val result = probe.check()
-        val now = System.currentTimeMillis()
 
-        if (result.online) {
-            val prevState = _snapshot.value.state
-            rateLimiter.recordSuccess(matched?.id ?: "default")
-            val isManaged = matched != null
-            val nextState = if (isManaged) ConnectionState.CONNECTED else ConnectionState.STANDBY
+        val previousBound = connectivityManager.boundNetworkForProcess
+        runCatching { connectivityManager.bindProcessToNetwork(currentNetwork) }
+        try {
+            val result = probe.check()
+            val now = System.currentTimeMillis()
+
+            if (result.online) {
+                val prevState = _snapshot.value.state
+                rateLimiter.recordSuccess(matched?.id ?: "default")
+                val isManaged = matched != null
+                val nextState = if (isManaged) ConnectionState.CONNECTED else ConnectionState.STANDBY
+                updateSnapshot(
+                    ServiceSnapshot(
+                        state = nextState,
+                        activeSsid = ssid ?: matched?.subtitle,
+                        activeProfileId = matched?.id,
+                        lastCheckedMs = now,
+                        lastLatencyMs = result.latencyMs,
+                        lastDebugDetail = if (isManaged) {
+                            "HTTP ${result.httpStatus ?: 204} OK (${result.latencyMs} ms)"
+                        } else {
+                            "Wi-Fi ngoài hồ sơ (HTTP ${result.httpStatus ?: 204})"
+                        }
+                    )
+                )
+                if (prevState != nextState || force) {
+                    logStore.append(
+                        title = if (isManaged) "Đã kết nối" else "Đang chờ",
+                        detail = if (isManaged) {
+                            ssid ?: matched?.title ?: "Wi-Fi"
+                        } else {
+                            ssid?.let { "$it · Ngoài hồ sơ" } ?: "Wi-Fi ngoài hồ sơ"
+                        },
+                        category = if (isManaged) LogCategory.CONNECTED else LogCategory.SKIPPED,
+                        latencyMs = result.latencyMs
+                    )
+                }
+                refreshNotification()
+                return
+            }
+
+            if (matched == null && result.captiveDetected) {
+                matched = DefaultConfig.matchProfileByRedirectUrl(result.redirectUrl, profiles)
+            }
+
+            if (matched == null) {
+                updateSnapshot(
+                    _snapshot.value.copy(
+                        state = ConnectionState.STANDBY,
+                        activeSsid = ssid,
+                        activeProfileId = null,
+                        lastCheckedMs = now,
+                        lastLatencyMs = result.latencyMs,
+                        lastDebugDetail = "Không khớp hồ sơ Wi-Fi (HTTP ${result.httpStatus ?: "-"}, redirect=${result.redirectUrl ?: "-"})"
+                    )
+                )
+                if (force) {
+                    logStore.append(
+                        title = if (ssid.isNullOrBlank()) "Chưa xác định tên Wi-Fi" else "Đang chờ",
+                        detail = if (ssid.isNullOrBlank()) "Hãy bật Vị trí để đọc tên Wi-Fi" else "$ssid · Ngoài hồ sơ",
+                        category = LogCategory.SKIPPED
+                    )
+                }
+                refreshNotification()
+                return
+            }
+
+            val decision = rateLimiter.canAttempt(matched.id, matched.cooldownSeconds)
+            if (!force && !decision.allowed) {
+                updateSnapshot(
+                    _snapshot.value.copy(
+                        state = ConnectionState.ERROR,
+                        activeSsid = ssid ?: matched.subtitle,
+                        activeProfileId = matched.id,
+                        lastCheckedMs = now,
+                        lastLatencyMs = result.latencyMs
+                    )
+                )
+                refreshNotification()
+                return
+            }
+
             updateSnapshot(
-                ServiceSnapshot(
-                    state = nextState,
-                    activeSsid = ssid ?: matched?.subtitle,
-                    activeProfileId = matched?.id,
-                    lastCheckedMs = now,
-                    lastLatencyMs = result.latencyMs,
-                    lastDebugDetail = if (isManaged) {
-                        "HTTP ${result.httpStatus ?: 204} OK (${result.latencyMs} ms)"
-                    } else {
-                        "Wi-Fi ngoài hồ sơ (HTTP ${result.httpStatus ?: 204})"
-                    }
+                _snapshot.value.copy(
+                    state = ConnectionState.RECONNECTING,
+                    activeSsid = ssid ?: matched.subtitle,
+                    activeProfileId = matched.id,
+                    lastCheckedMs = now
                 )
             )
-            if (prevState != nextState || force) {
+            refreshNotification()
+
+            val authenticator = ProfileAuthenticator(
+                userAgent = "Mozilla/5.0 (Linux; Android) CapyFi/${BuildConfig.VERSION_NAME}",
+                socketFactory = socketFactory,
+                dns = networkDns
+            )
+            val authResult = authenticator.authenticate(matched, result.redirectUrl)
+            var afterAuth = probe.check()
+            if (authResult.success && !afterAuth.online) {
+                repeat(2) {
+                    runCatching { Thread.sleep(1000L) }
+                    afterAuth = probe.check()
+                    if (afterAuth.online) return@repeat
+                }
+            }
+            val finishTime = System.currentTimeMillis()
+
+            if (authResult.success && afterAuth.online) {
+                rateLimiter.recordSuccess(matched.id)
+                updateSnapshot(
+                    ServiceSnapshot(
+                        state = ConnectionState.CONNECTED,
+                        activeSsid = ssid ?: matched.subtitle,
+                        activeProfileId = matched.id,
+                        lastCheckedMs = finishTime,
+                        lastLatencyMs = afterAuth.latencyMs,
+                        lastDebugDetail = authResult.detail
+                    )
+                )
                 logStore.append(
-                    title = if (isManaged) "Đã kết nối" else "Đang chờ",
-                    detail = if (isManaged) {
-                        ssid ?: matched?.title ?: "Wi-Fi"
-                    } else {
-                        ssid?.let { "$it · Ngoài hồ sơ" } ?: "Wi-Fi ngoài hồ sơ"
-                    },
-                    category = if (isManaged) LogCategory.CONNECTED else LogCategory.SKIPPED,
-                    latencyMs = result.latencyMs
+                    title = "Tự kết nối lại thành công",
+                    detail = ssid ?: matched.title,
+                    category = LogCategory.CONNECTED,
+                    latencyMs = afterAuth.latencyMs
+                )
+            } else {
+                val waitSec = rateLimiter.recordFailure(matched.id, matched.cooldownSeconds).toInt()
+                val failureReason = if (authResult.success) {
+                    "Đã gửi đăng nhập nhưng chưa có Internet (HTTP ${afterAuth.httpStatus ?: "-"})"
+                } else {
+                    authResult.detail
+                }
+                updateSnapshot(
+                    ServiceSnapshot(
+                        state = ConnectionState.ERROR,
+                        activeSsid = ssid ?: matched.subtitle,
+                        activeProfileId = matched.id,
+                        lastCheckedMs = finishTime,
+                        lastLatencyMs = afterAuth.latencyMs,
+                        lastDebugDetail = failureReason
+                    )
+                )
+                logStore.append(
+                    title = "Đăng nhập thất bại (chờ ${waitSec}s)",
+                    detail = "${ssid ?: matched.title} · $failureReason",
+                    category = LogCategory.ERROR
                 )
             }
             refreshNotification()
-            return
+        } finally {
+            runCatching { connectivityManager.bindProcessToNetwork(previousBound) }
         }
-
-        if (matched == null && result.captiveDetected) {
-            matched = DefaultConfig.matchProfileByRedirectUrl(result.redirectUrl, profiles)
-        }
-
-        if (matched == null) {
-            updateSnapshot(
-                _snapshot.value.copy(
-                    state = ConnectionState.STANDBY,
-                    activeSsid = ssid,
-                    activeProfileId = null,
-                    lastCheckedMs = now,
-                    lastLatencyMs = result.latencyMs,
-                    lastDebugDetail = "Không khớp hồ sơ Wi-Fi (HTTP ${result.httpStatus ?: "-"}, redirect=${result.redirectUrl ?: "-"})"
-                )
-            )
-            if (force) {
-                logStore.append(
-                    title = if (ssid.isNullOrBlank()) "Chưa xác định tên Wi-Fi" else "Đang chờ",
-                    detail = if (ssid.isNullOrBlank()) "Hãy bật Vị trí để đọc tên Wi-Fi" else "$ssid · Ngoài hồ sơ",
-                    category = LogCategory.SKIPPED
-                )
-            }
-            refreshNotification()
-            return
-        }
-
-        val decision = rateLimiter.canAttempt(matched.id, matched.cooldownSeconds)
-        if (!force && !decision.allowed) {
-            updateSnapshot(
-                _snapshot.value.copy(
-                    state = ConnectionState.ERROR,
-                    activeSsid = ssid ?: matched.subtitle,
-                    activeProfileId = matched.id,
-                    lastCheckedMs = now,
-                    lastLatencyMs = result.latencyMs,
-                    lastDebugDetail = "Chờ cooldown ${decision.waitSeconds.toInt()}s"
-                )
-            )
-            refreshNotification()
-            return
-        }
-
-        updateSnapshot(
-            _snapshot.value.copy(
-                state = ConnectionState.RECONNECTING,
-                activeSsid = ssid ?: matched.subtitle,
-                activeProfileId = matched.id,
-                lastCheckedMs = now
-            )
-        )
-        refreshNotification()
-
-        val authenticator = ProfileAuthenticator(
-            userAgent = "Mozilla/5.0 (Linux; Android) CapyFi/${BuildConfig.VERSION_NAME}",
-            socketFactory = socketFactory,
-            dns = networkDns
-        )
-        val authResult = authenticator.authenticate(matched, result.redirectUrl)
-        val afterAuth = probe.check()
-        val finishTime = System.currentTimeMillis()
-
-        if (authResult.success && afterAuth.online) {
-            rateLimiter.recordSuccess(matched.id)
-            updateSnapshot(
-                ServiceSnapshot(
-                    state = ConnectionState.CONNECTED,
-                    activeSsid = ssid ?: matched.subtitle,
-                    activeProfileId = matched.id,
-                    lastCheckedMs = finishTime,
-                    lastLatencyMs = afterAuth.latencyMs,
-                    lastDebugDetail = authResult.detail
-                )
-            )
-            logStore.append(
-                title = "Tự kết nối lại thành công",
-                detail = ssid ?: matched.title,
-                category = LogCategory.CONNECTED,
-                latencyMs = afterAuth.latencyMs
-            )
-        } else {
-            val waitSec = rateLimiter.recordFailure(matched.id, matched.cooldownSeconds).toInt()
-            updateSnapshot(
-                ServiceSnapshot(
-                    state = ConnectionState.ERROR,
-                    activeSsid = ssid ?: matched.subtitle,
-                    activeProfileId = matched.id,
-                    lastCheckedMs = finishTime,
-                    lastLatencyMs = afterAuth.latencyMs,
-                    lastDebugDetail = authResult.detail
-                )
-            )
-            logStore.append(
-                title = "Đăng nhập thất bại (chờ ${waitSec}s)",
-                detail = ssid ?: matched.title,
-                category = LogCategory.ERROR
-            )
-        }
-        refreshNotification()
     }
 
     private fun ensureNotificationChannel() {
