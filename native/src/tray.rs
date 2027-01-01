@@ -5,7 +5,6 @@ use crate::updater::{apply_velopack_update, check_latest_release, UpdateInfo, AP
 use crate::windows::{is_autostart_enabled, open_path, open_shell_target, set_autostart, to_wide};
 use chrono::Local;
 use std::collections::HashMap;
-use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -15,13 +14,10 @@ use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuIt
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
-};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, LoadIconW,
-    PostMessageW, PostQuitMessage, RegisterClassW, TranslateMessage, CW_USEDEFAULT, HWND_MESSAGE,
-    IDI_APPLICATION, MSG, WM_APP, WM_QUIT, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, PostMessageW,
+    PostQuitMessage, RegisterClassW, TranslateMessage, HWND_MESSAGE, MSG, WM_APP, WM_QUIT,
+    WNDCLASSW,
 };
 
 const WM_APP_WAKE: u32 = WM_APP + 1;
@@ -142,6 +138,7 @@ struct UiState {
     paused: bool,
     check_updates: bool,
     checking_updates: bool,
+    update_check_feedback: Option<String>,
     update: Option<UpdateInfo>,
     update_downloading: bool,
     update_progress: Option<i16>,
@@ -169,84 +166,6 @@ impl UiState {
         };
         text.chars().take(120).collect()
     }
-}
-
-fn show_notification(title: String, message: String) {
-    thread::spawn(move || unsafe {
-        let class_name = to_wide("CapyFiNotifyWindow");
-        let hinstance = GetModuleHandleW(std::ptr::null());
-        let wc = WNDCLASSW {
-            style: 0,
-            lpfnWndProc: Some(DefWindowProcW),
-            cbClsExtra: 0,
-            cbWndExtra: 0,
-            hInstance: hinstance,
-            hIcon: std::ptr::null_mut(),
-            hCursor: std::ptr::null_mut(),
-            hbrBackground: std::ptr::null_mut(),
-            lpszMenuName: std::ptr::null(),
-            lpszClassName: class_name.as_ptr(),
-        };
-        RegisterClassW(&wc);
-        let hwnd = CreateWindowExW(
-            0,
-            class_name.as_ptr(),
-            class_name.as_ptr(),
-            WS_OVERLAPPEDWINDOW,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            0,
-            0,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            hinstance,
-            std::ptr::null(),
-        );
-        if hwnd.is_null() {
-            return;
-        }
-        let mut data: NOTIFYICONDATAW = std::mem::zeroed();
-        data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
-        data.hWnd = hwnd;
-        data.uID = 77;
-        data.uFlags = NIF_ICON | NIF_TIP | NIF_INFO;
-        let app_icon = LoadIconW(hinstance, std::ptr::without_provenance::<u16>(1));
-        data.hIcon = if app_icon.is_null() {
-            LoadIconW(std::ptr::null_mut(), IDI_APPLICATION)
-        } else {
-            app_icon
-        };
-        data.dwInfoFlags = NIIF_INFO;
-        copy_utf16_fixed(&mut data.szTip, "CapyFi");
-        copy_utf16_fixed(&mut data.szInfoTitle, &title);
-        copy_utf16_fixed(&mut data.szInfo, &message);
-        Shell_NotifyIconW(NIM_ADD, &data);
-        thread::sleep(Duration::from_secs(7));
-        Shell_NotifyIconW(NIM_DELETE, &data);
-        DestroyWindow(hwnd);
-    });
-}
-
-fn show_first_run_notification(marker_path: PathBuf) {
-    if marker_path.exists() {
-        return;
-    }
-    if let Some(parent) = marker_path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let _ = fs::write(&marker_path, "shown");
-    show_notification(
-        "CapyFi đang hoạt động".to_string(),
-        "Biểu tượng CapyFi đã sẵn sàng trong khay hệ thống.".to_string(),
-    );
-}
-
-fn copy_utf16_fixed(dst: &mut [u16], src: &str) {
-    let encoded: Vec<u16> = src.encode_utf16().collect();
-    let max_len = dst.len().saturating_sub(1);
-    let len = encoded.len().min(max_len);
-    dst[..len].copy_from_slice(&encoded[..len]);
-    dst[len] = 0;
 }
 
 fn trigger_cycle(
@@ -322,6 +241,7 @@ pub fn run_tray(
         paused: false,
         check_updates: initial_check_updates,
         checking_updates: false,
+        update_check_feedback: None,
         update: None,
         update_downloading: false,
         update_progress: None,
@@ -453,12 +373,6 @@ pub fn run_tray(
             }
         });
     }
-
-    let welcome_marker = log_path
-        .parent()
-        .map(|p| p.join(".welcomed"))
-        .unwrap_or_else(|| app_root.join(".welcomed"));
-    show_first_run_notification(welcome_marker);
 
     let mut update_inserted = false;
 
@@ -594,6 +508,8 @@ pub fn run_tray(
                             if let Some(info) = found {
                                 let version = info.latest_version.clone();
                                 state.update = Some(info);
+                                state.update_check_feedback =
+                                    Some(format!("Có bản mới v{version}"));
                                 state.dirty = true;
                                 drop(state);
                                 let msg = format!("Update available: v{version}");
@@ -605,19 +521,11 @@ pub fn run_tray(
                                         ..Default::default()
                                     },
                                 );
-                                show_notification(
-                                    "Có bản cập nhật mới".to_string(),
-                                    format!(
-                                        "Phiên bản v{version} đã sẵn sàng trong menu khay hệ thống."
-                                    ),
-                                );
                             } else {
+                                state.update_check_feedback =
+                                    Some(format!("Đã ở bản mới nhất (v{APP_VERSION})"));
                                 state.dirty = true;
                                 drop(state);
-                                show_notification(
-                                    "CapyFi đã ở bản mới nhất".to_string(),
-                                    format!("Phiên bản hiện tại: v{APP_VERSION}"),
-                                );
                             }
                             wake_ui(wake_hwnd);
                         });
@@ -722,11 +630,14 @@ pub fn run_tray(
                 } else {
                     "Tạm dừng"
                 });
-                check_update_now_item.set_text(if snap.checking_updates {
-                    "Đang kiểm tra cập nhật..."
+                let check_label = if snap.checking_updates {
+                    "Đang kiểm tra cập nhật...".to_string()
+                } else if let Some(ref feedback) = snap.update_check_feedback {
+                    format!("Kiểm tra cập nhật ngay ({feedback})")
                 } else {
-                    "Kiểm tra cập nhật ngay"
-                });
+                    "Kiểm tra cập nhật ngay".to_string()
+                };
+                check_update_now_item.set_text(check_label);
                 check_update_now_item
                     .set_enabled(!snap.checking_updates && !snap.update_downloading);
                 let _ = tray_icon.set_tooltip(Some(snap.tooltip_text()));
