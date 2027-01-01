@@ -1,6 +1,7 @@
 package com.aoe1920.capyfi.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -11,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,8 +38,6 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -49,10 +49,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aoe1920.capyfi.R
 import com.aoe1920.capyfi.core.ConnectionState
 import com.aoe1920.capyfi.core.LogEntry
 import com.aoe1920.capyfi.core.ProfileConfig
@@ -91,15 +94,12 @@ fun HomeScreen(
         label = "statusCardBg"
     )
 
-    val circleColor by animateColorAsState(
-        targetValue = when (snapshot.state) {
-            ConnectionState.CONNECTED, ConnectionState.CHECKING, ConnectionState.RECONNECTING -> colors.primary
-            ConnectionState.ERROR -> colors.statusError
-            ConnectionState.STANDBY, ConnectionState.PAUSED, ConnectionState.DISCONNECTED -> colors.textSecondary
-        },
-        animationSpec = tween(300),
-        label = "statusCircle"
-    )
+    val statusIconRes = when (snapshot.state) {
+        ConnectionState.CONNECTED -> R.drawable.capyfi_icon
+        ConnectionState.CHECKING, ConnectionState.RECONNECTING -> R.drawable.capyfi_status_reconnecting
+        ConnectionState.ERROR -> R.drawable.capyfi_status_error
+        ConnectionState.STANDBY, ConnectionState.PAUSED, ConnectionState.DISCONNECTED -> R.drawable.capyfi_status_paused
+    }
 
     val headlineColor by animateColorAsState(
         targetValue = when (snapshot.state) {
@@ -179,23 +179,19 @@ fun HomeScreen(
                     .padding(horizontal = 20.dp, vertical = 20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
+                Crossfade(
+                    targetState = statusIconRes,
+                    animationSpec = tween(250),
+                    label = "capyStatusIcon",
                     modifier = Modifier
                         .size(56.dp)
-                        .clip(CircleShape)
-                        .background(circleColor)
-                        .alpha(if (isBusy) iconPulse else 1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (snapshot.state == ConnectionState.DISCONNECTED || isPaused) {
-                            Icons.Rounded.WifiOff
-                        } else {
-                            Icons.Rounded.Wifi
-                        },
-                        contentDescription = null,
-                        tint = colors.onPrimary,
-                        modifier = Modifier.size(28.dp)
+                        .alpha(if (isBusy) iconPulse else 1f)
+                ) { iconRes ->
+                    Image(
+                        painter = painterResource(id = iconRes),
+                        contentDescription = headline,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
                 Spacer(Modifier.width(18.dp))
