@@ -112,7 +112,7 @@ fun ElasticSlimeSwitch(
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onCheckedChange(!checked)
             }
-            .padding(2.dp),
+            .padding(4.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         Box(

@@ -31,7 +31,9 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -95,7 +97,13 @@ fun UpdateBottomSheet(
         onDismissRequest = { if (!downloading) onLater() },
         sheetState = sheetState,
         containerColor = colors.card,
-        contentColor = colors.textPrimary
+        contentColor = colors.textPrimary,
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                color = colors.divider,
+                modifier = Modifier.padding(top = 8.dp, bottom = 0.dp)
+            )
+        }
     ) {
         Column(
             modifier = Modifier
@@ -309,7 +317,13 @@ fun PermissionsBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.card,
-        contentColor = colors.textPrimary
+        contentColor = colors.textPrimary,
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                color = colors.divider,
+                modifier = Modifier.padding(top = 8.dp, bottom = 0.dp)
+            )
+        }
     ) {
         Column(
             modifier = Modifier
@@ -456,7 +470,13 @@ fun MitLicenseBottomSheet(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.card,
-        contentColor = colors.textPrimary
+        contentColor = colors.textPrimary,
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                color = colors.divider,
+                modifier = Modifier.padding(top = 8.dp, bottom = 0.dp)
+            )
+        }
     ) {
         Column(
             modifier = Modifier
@@ -516,7 +536,13 @@ fun DebugInfoBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.card,
-        contentColor = colors.textPrimary
+        contentColor = colors.textPrimary,
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                color = colors.divider,
+                modifier = Modifier.padding(top = 8.dp, bottom = 0.dp)
+            )
+        }
     ) {
         Column(
             modifier = Modifier
