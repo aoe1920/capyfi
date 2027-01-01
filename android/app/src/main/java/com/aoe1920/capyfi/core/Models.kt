@@ -53,7 +53,7 @@ object DefaultConfig {
         ProfileConfig(
             id = "hcmus_wifi",
             title = "HCMUS Wi-Fi",
-            subtitle = "HCMUS-Student · HCMUS-Public",
+            subtitle = "HCMUS-Student / HCMUS-Public",
             ssids = listOf("HCMUS-Student", "HCMUS-Public"),
             portalUrl = "http://10.232.0.1:8000/index.html",
             strategy = ProfileStrategy.HCMUS_WIFI,
