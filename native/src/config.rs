@@ -173,7 +173,7 @@ fn default_true() -> bool {
     true
 }
 fn default_log_file() -> String {
-    "logs/auto_wifi.log".to_string()
+    "logs/capyfi.log".to_string()
 }
 fn default_log_max_bytes() -> u64 {
     5_242_880

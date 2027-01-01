@@ -84,7 +84,7 @@ fn main() {
         Ok(c) => c,
         Err(err) => {
             let fallback_log =
-                RotatingLogger::new(data_root.join("logs").join("auto_wifi.log"), 5_242_880, 3);
+                RotatingLogger::new(data_root.join("logs").join("capyfi.log"), 5_242_880, 3);
             fallback_log.log(
                 "ERROR",
                 &err,

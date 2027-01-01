@@ -5,7 +5,7 @@ global:
   backoff_multiplier: 2.0
   probe_timeout_seconds: 2.5
   check_updates_on_startup: true
-  log_file: "logs/auto_wifi.log"
+  log_file: "logs/capyfi.log"
   log_max_bytes: 5242880
   log_backup_count: 3
   probe_endpoints:
