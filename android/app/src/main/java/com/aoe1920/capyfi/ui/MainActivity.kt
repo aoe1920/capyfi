@@ -137,7 +137,6 @@ class MainActivity : ComponentActivity() {
                                 onOpenPermissions = viewModel::openPermissionsSheet,
                                 onOpenGitHub = viewModel::openGitHub,
                                 onOpenLicense = viewModel::openLicenseSheet,
-                                onEasterEggPet = viewModel::onPetCapybara,
                                 onVersionTap = viewModel::onVersionTap
                             )
                         }

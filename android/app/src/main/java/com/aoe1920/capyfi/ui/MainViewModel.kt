@@ -157,10 +157,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _showDebugSheet.value = false
     }
 
-    fun onPetCapybara() {
-        _snackbar.tryEmit("Chúc bạn luôn kết nối bình yên")
-    }
-
     fun onVersionTap() {
         val now = System.currentTimeMillis()
         if (now - lastVersionTapMs > 1800L) {

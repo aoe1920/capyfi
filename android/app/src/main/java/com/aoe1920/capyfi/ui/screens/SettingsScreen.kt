@@ -74,7 +74,6 @@ fun SettingsScreen(
     onOpenPermissions: () -> Unit,
     onOpenGitHub: () -> Unit,
     onOpenLicense: () -> Unit,
-    onEasterEggPet: () -> Unit,
     onVersionTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -177,7 +176,6 @@ fun SettingsScreen(
                                     animationSpec = spring(dampingRatio = 0.42f, stiffness = 360f)
                                 )
                             }
-                            onEasterEggPet()
                         }
                     )
                     .padding(horizontal = 20.dp, vertical = 12.dp),
