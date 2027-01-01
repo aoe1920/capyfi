@@ -1,19 +1,59 @@
 package com.aoe1920.capyfi.core
 
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.Dns
 import okhttp3.FormBody
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
+
+class InMemoryCookieJar : CookieJar {
+    private val store = ConcurrentHashMap<String, MutableList<Cookie>>()
+
+    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        if (cookies.isEmpty()) return
+        val key = url.host.lowercase()
+        val list = store.getOrPut(key) { mutableListOf() }
+        synchronized(list) {
+            cookies.forEach { incoming ->
+                list.removeAll { it.name == incoming.name && it.domain == incoming.domain && it.path == incoming.path }
+                if (incoming.expiresAt > System.currentTimeMillis()) {
+                    list.add(incoming)
+                }
+            }
+        }
+    }
+
+    override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        val now = System.currentTimeMillis()
+        val result = mutableListOf<Cookie>()
+        store.values.forEach { list ->
+            synchronized(list) {
+                list.removeAll { it.expiresAt <= now }
+                list.forEach { cookie ->
+                    if (cookie.matches(url)) {
+                        result.add(cookie)
+                    }
+                }
+            }
+        }
+        return result
+    }
+}
 
 object NetworkClientFactory {
     fun createProbeClient(
         timeoutMs: Long = DefaultConfig.PROBE_TIMEOUT_MS,
-        socketFactory: SocketFactory? = null
+        socketFactory: SocketFactory? = null,
+        dns: Dns? = null
     ): OkHttpClient {
         return OkHttpClient.Builder()
             .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
@@ -25,15 +65,20 @@ object NetworkClientFactory {
                 if (socketFactory != null) {
                     socketFactory(socketFactory)
                 }
+                if (dns != null) {
+                    dns(dns)
+                }
             }
             .build()
     }
 
     fun createAuthClient(
         timeoutSeconds: Long,
-        socketFactory: SocketFactory? = null
+        socketFactory: SocketFactory? = null,
+        dns: Dns? = null
     ): OkHttpClient {
         return OkHttpClient.Builder()
+            .cookieJar(InMemoryCookieJar())
             .connectTimeout(timeoutSeconds, TimeUnit.SECONDS)
             .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
             .writeTimeout(timeoutSeconds, TimeUnit.SECONDS)
@@ -42,6 +87,9 @@ object NetworkClientFactory {
             .apply {
                 if (socketFactory != null) {
                     socketFactory(socketFactory)
+                }
+                if (dns != null) {
+                    dns(dns)
                 }
             }
             .build()
@@ -158,7 +206,8 @@ class ConnectivityProbe(
 
 class ProfileAuthenticator(
     private val userAgent: String = "Mozilla/5.0 (Linux; Android) CapyFi/1.0.5",
-    private val socketFactory: SocketFactory? = null
+    private val socketFactory: SocketFactory? = null,
+    private val dns: Dns? = null
 ) {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val emptyBody = ByteArray(0).toRequestBody(null, 0, 0)
@@ -166,7 +215,8 @@ class ProfileAuthenticator(
     fun authenticate(profile: ProfileConfig, redirectUrl: String? = null): AuthResult {
         val client = NetworkClientFactory.createAuthClient(
             timeoutSeconds = profile.timeoutSeconds,
-            socketFactory = socketFactory
+            socketFactory = socketFactory,
+            dns = dns
         )
         return when (profile.strategy) {
             ProfileStrategy.HCMUS_WIFI -> authenticateHcmus(client, profile, redirectUrl)

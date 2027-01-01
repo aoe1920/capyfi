@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
@@ -21,15 +22,24 @@ data class PermissionStatus(
 }
 
 object WifiHelper {
-    fun getCurrentSsid(context: Context): String? {
+    fun findWifiNetwork(context: Context): Network? {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val activeNetwork = cm.activeNetwork
-        val caps = activeNetwork?.let { cm.getNetworkCapabilities(it) }
+        val active = cm.activeNetwork
+        if (active != null && cm.getNetworkCapabilities(active)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+            return active
+        }
+        @Suppress("DEPRECATION")
+        return cm.allNetworks.firstOrNull { network ->
+            cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        }
+    }
+
+    fun getCurrentSsid(context: Context, wifiNetwork: Network? = null): String? {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val targetNetwork = wifiNetwork ?: findWifiNetwork(context)
+        val caps = targetNetwork?.let { cm.getNetworkCapabilities(it) }
         if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val wifiInfo = caps.transportInfo as? WifiInfo
-                cleanSsid(wifiInfo?.ssid)?.let { return it }
-            }
+            extractSsid(caps)?.let { return it }
         }
 
         if (hasLocationPermission(context)) {
@@ -41,11 +51,14 @@ object WifiHelper {
         return null
     }
 
+    fun extractSsid(caps: NetworkCapabilities?): String? {
+        if (caps == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val wifiInfo = caps.transportInfo as? WifiInfo ?: return null
+        return cleanSsid(wifiInfo.ssid)
+    }
+
     fun isWifiConnected(context: Context): Boolean {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val activeNetwork = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(activeNetwork) ?: return false
-        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+        return findWifiNetwork(context) != null
     }
 
     fun hasLocationPermission(context: Context): Boolean {

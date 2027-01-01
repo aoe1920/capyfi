@@ -317,4 +317,42 @@ class CapyFiCoreTest {
         assertNull(DefaultConfig.matchProfile("Free Wi-MESH - Rescue", disabled))
         assertEquals("hcmus_wifi", DefaultConfig.matchProfile("hcmus-student", disabled)?.id)
     }
+
+    @Test
+    fun matchProfileByRedirectUrlMatchesPortalHostsAndAwing() {
+        assertEquals(
+            "hcmus_wifi",
+            DefaultConfig.matchProfileByRedirectUrl("http://10.232.0.1:8000/index.html", DefaultConfig.PROFILES)?.id
+        )
+        assertEquals(
+            "ktx_awing",
+            DefaultConfig.matchProfileByRedirectUrl("http://v1.awingconnect.vn/login?serial=abc", DefaultConfig.PROFILES)?.id
+        )
+        assertEquals(
+            "ktx_awing",
+            DefaultConfig.matchProfileByRedirectUrl("http://186.186.0.1/login", DefaultConfig.PROFILES)?.id
+        )
+        assertNull(
+            DefaultConfig.matchProfileByRedirectUrl("http://example.com/portal", DefaultConfig.PROFILES)
+        )
+    }
+
+    @Test
+    fun cookieJarStoresAndReplaysSessionCookies() {
+        val jar = InMemoryCookieJar()
+        val loginUrl = okhttp3.HttpUrl.Builder()
+            .scheme("http")
+            .host("127.0.0.1")
+            .port(8080)
+            .addPathSegment("login")
+            .build()
+        val cookie = okhttp3.Cookie.parse(loginUrl, "sid=capy123; Path=/")
+        assertNotNull(cookie)
+        jar.saveFromResponse(loginUrl, listOf(cookie!!))
+        val submitUrl = loginUrl.newBuilder().setPathSegment(0, "submit").build()
+        val loaded = jar.loadForRequest(submitUrl)
+        assertEquals(1, loaded.size)
+        assertEquals("sid", loaded[0].name)
+        assertEquals("capy123", loaded[0].value)
+    }
 }

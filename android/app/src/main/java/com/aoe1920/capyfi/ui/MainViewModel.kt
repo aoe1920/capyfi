@@ -90,7 +90,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshPermissions() {
-        _permissions.value = WifiHelper.checkPermissions(getApplication())
+        val ctx = getApplication<Application>()
+        val prev = _permissions.value
+        val next = WifiHelper.checkPermissions(ctx)
+        _permissions.value = next
+        if (!prefs.paused && next.locationGranted && !prev.locationGranted) {
+            CapyFiService.startOrAction(ctx, CapyFiService.ACTION_CHECK_NOW)
+        }
     }
 
     fun togglePause() {

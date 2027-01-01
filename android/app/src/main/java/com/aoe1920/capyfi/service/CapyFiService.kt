@@ -43,6 +43,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import okhttp3.Dns
 
 class CapyFiService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -50,33 +52,66 @@ class CapyFiService : Service() {
     private lateinit var logStore: LogStore
     private lateinit var connectivityManager: ConnectivityManager
     private val rateLimiter = RateLimiter()
+    private val checkMutex = Mutex()
     private var monitorJob: Job? = null
     private var wifiNetwork: Network? = null
-    private var lastWifiConnected = false
+    private var cachedSsid: String? = null
+    private var callbackRegistered = false
 
-    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-            wifiNetwork = network
-            lastWifiConnected = true
+    private val networkCallback = buildNetworkCallback()
+
+    private fun buildNetworkCallback(): ConnectivityManager.NetworkCallback {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {
+                override fun onAvailable(network: Network) = handleWifiAvailable(network)
+                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) =
+                    handleWifiCapabilitiesChanged(network, networkCapabilities)
+                override fun onLost(network: Network) = handleWifiLost(network)
+            }
+        } else {
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = handleWifiAvailable(network)
+                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) =
+                    handleWifiCapabilitiesChanged(network, networkCapabilities)
+                override fun onLost(network: Network) = handleWifiLost(network)
+            }
+        }
+    }
+
+    private fun handleWifiAvailable(network: Network) {
+        wifiNetwork = network
+        cachedSsid = WifiHelper.getCurrentSsid(this, network)
+        rateLimiter.resetAllFailures()
+        triggerImmediateCheck()
+    }
+
+    private fun handleWifiCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+        if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return
+        val newSsid = WifiHelper.extractSsid(caps)
+        val changed = wifiNetwork != network || (newSsid != null && newSsid != cachedSsid)
+        wifiNetwork = network
+        if (newSsid != null) {
+            cachedSsid = newSsid
+        }
+        if (changed) {
             rateLimiter.resetAllFailures()
             triggerImmediateCheck()
         }
+    }
 
-        override fun onLost(network: Network) {
-            if (wifiNetwork == network) {
-                wifiNetwork = null
-                lastWifiConnected = false
-                updateSnapshot(
-                    _snapshot.value.copy(
-                        state = if (prefs.paused) ConnectionState.PAUSED else ConnectionState.DISCONNECTED,
-                        activeSsid = null,
-                        activeProfileId = null,
-                        lastCheckedMs = System.currentTimeMillis()
-                    )
+    private fun handleWifiLost(network: Network) {
+        if (wifiNetwork == network) {
+            wifiNetwork = null
+            cachedSsid = null
+            updateSnapshot(
+                _snapshot.value.copy(
+                    state = if (prefs.paused) ConnectionState.PAUSED else ConnectionState.DISCONNECTED,
+                    activeSsid = null,
+                    activeProfileId = null,
+                    lastCheckedMs = System.currentTimeMillis()
                 )
-                refreshNotification()
-                stopSelf()
-            }
+            )
+            refreshNotification()
         }
     }
 
@@ -86,12 +121,25 @@ class CapyFiService : Service() {
         logStore = LogStore.getInstance(this)
         connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         ensureNotificationChannel()
+        wifiNetwork = WifiHelper.findWifiNetwork(this)
+        cachedSsid = WifiHelper.getCurrentSsid(this, wifiNetwork)
+        if (!prefs.paused && wifiNetwork != null) {
+            updateSnapshot(
+                _snapshot.value.copy(
+                    state = ConnectionState.CHECKING,
+                    activeSsid = cachedSsid
+                )
+            )
+        }
         startForeground(NOTIFICATION_ID, buildNotification(_snapshot.value))
 
         val request = NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .build()
-        runCatching { connectivityManager.registerNetworkCallback(request, networkCallback) }
+        runCatching {
+            connectivityManager.registerNetworkCallback(request, networkCallback)
+            callbackRegistered = true
+        }
         startLoop()
     }
 
@@ -147,7 +195,10 @@ class CapyFiService : Service() {
 
     override fun onDestroy() {
         monitorJob?.cancel()
-        runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
+        if (callbackRegistered) {
+            runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
+            callbackRegistered = false
+        }
         serviceScope.cancel()
         requestTileUpdate(this)
         super.onDestroy()
@@ -171,16 +222,26 @@ class CapyFiService : Service() {
         }
     }
 
-    private fun runCheckCycle(force: Boolean) {
+    private suspend fun runCheckCycle(force: Boolean) {
+        if (!force && !checkMutex.tryLock()) return
+        if (force) checkMutex.lock()
+        try {
+            runCheckCycleLocked(force)
+        } finally {
+            checkMutex.unlock()
+        }
+    }
+
+    private fun runCheckCycleLocked(force: Boolean) {
         if (prefs.paused) {
             updateSnapshot(_snapshot.value.copy(state = ConnectionState.PAUSED))
             refreshNotification()
             return
         }
 
-        val currentNetwork = wifiNetwork ?: findWifiNetwork()
-        if (currentNetwork == null && !WifiHelper.isWifiConnected(this)) {
-            lastWifiConnected = false
+        val currentNetwork = wifiNetwork ?: WifiHelper.findWifiNetwork(this)
+        if (currentNetwork == null) {
+            cachedSsid = null
             updateSnapshot(
                 _snapshot.value.copy(
                     state = ConnectionState.DISCONNECTED,
@@ -192,14 +253,16 @@ class CapyFiService : Service() {
             refreshNotification()
             return
         }
-        lastWifiConnected = true
+        wifiNetwork = currentNetwork
 
-        val ssid = WifiHelper.getCurrentSsid(this)
+        val ssid = WifiHelper.getCurrentSsid(this, currentNetwork) ?: cachedSsid
+        if (ssid != null) cachedSsid = ssid
         val profiles = DefaultConfig.PROFILES.map {
             it.copy(enabled = prefs.isProfileEnabled(it.id))
         }
-        val matched = DefaultConfig.matchProfile(ssid, profiles)
-        val socketFactory = currentNetwork?.socketFactory
+        var matched = DefaultConfig.matchProfile(ssid, profiles)
+        val socketFactory = currentNetwork.socketFactory
+        val networkDns = Dns { hostname -> currentNetwork.getAllByName(hostname).toList() }
 
         if (force) {
             updateSnapshot(
@@ -213,7 +276,10 @@ class CapyFiService : Service() {
         }
 
         val probe = ConnectivityProbe(
-            client = NetworkClientFactory.createProbeClient(socketFactory = socketFactory),
+            client = NetworkClientFactory.createProbeClient(
+                socketFactory = socketFactory,
+                dns = networkDns
+            ),
             userAgent = "CapyFi-Android/${BuildConfig.VERSION_NAME}"
         )
         val result = probe.check()
@@ -244,6 +310,10 @@ class CapyFiService : Service() {
             return
         }
 
+        if (matched == null && result.captiveDetected) {
+            matched = DefaultConfig.matchProfileByRedirectUrl(result.redirectUrl, profiles)
+        }
+
         if (matched == null) {
             updateSnapshot(
                 _snapshot.value.copy(
@@ -252,13 +322,13 @@ class CapyFiService : Service() {
                     activeProfileId = null,
                     lastCheckedMs = now,
                     lastLatencyMs = result.latencyMs,
-                    lastDebugDetail = "Không khớp hồ sơ Wi-Fi (HTTP ${result.httpStatus ?: "-"})"
+                    lastDebugDetail = "Không khớp hồ sơ Wi-Fi (HTTP ${result.httpStatus ?: "-"}, redirect=${result.redirectUrl ?: "-"})"
                 )
             )
             if (force) {
                 logStore.append(
-                    title = if (ssid.isNullOrBlank()) "Chưa kết nối Wi-Fi" else "Không thuộc hồ sơ tự động",
-                    detail = ssid ?: "Tự động bỏ qua",
+                    title = if (ssid.isNullOrBlank()) "Chưa xác định tên Wi-Fi" else "Không thuộc hồ sơ tự động",
+                    detail = ssid ?: "Hãy bật Vị trí để đọc tên Wi-Fi",
                     category = LogCategory.SKIPPED
                 )
             }
@@ -271,7 +341,7 @@ class CapyFiService : Service() {
             updateSnapshot(
                 _snapshot.value.copy(
                     state = ConnectionState.ERROR,
-                    activeSsid = ssid,
+                    activeSsid = ssid ?: matched.subtitle,
                     activeProfileId = matched.id,
                     lastCheckedMs = now,
                     lastLatencyMs = result.latencyMs,
@@ -285,7 +355,7 @@ class CapyFiService : Service() {
         updateSnapshot(
             _snapshot.value.copy(
                 state = ConnectionState.RECONNECTING,
-                activeSsid = ssid,
+                activeSsid = ssid ?: matched.subtitle,
                 activeProfileId = matched.id,
                 lastCheckedMs = now
             )
@@ -294,7 +364,8 @@ class CapyFiService : Service() {
 
         val authenticator = ProfileAuthenticator(
             userAgent = "Mozilla/5.0 (Linux; Android) CapyFi/${BuildConfig.VERSION_NAME}",
-            socketFactory = socketFactory
+            socketFactory = socketFactory,
+            dns = networkDns
         )
         val authResult = authenticator.authenticate(matched, result.redirectUrl)
         val afterAuth = probe.check()
@@ -337,14 +408,6 @@ class CapyFiService : Service() {
             )
         }
         refreshNotification()
-    }
-
-    private fun findWifiNetwork(): Network? {
-        @Suppress("DEPRECATION")
-        return connectivityManager.allNetworks.firstOrNull { network ->
-            connectivityManager.getNetworkCapabilities(network)
-                ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-        }
     }
 
     private fun ensureNotificationChannel() {
@@ -434,10 +497,10 @@ class CapyFiService : Service() {
 
         fun startOrAction(context: Context, action: String) {
             val prefs = PreferencesStore(context)
-            if (action == ACTION_START && (prefs.paused || !WifiHelper.isWifiConnected(context))) {
+            if (action == ACTION_START && prefs.paused) {
                 updateSnapshot(
                     _snapshot.value.copy(
-                        state = if (prefs.paused) ConnectionState.PAUSED else ConnectionState.DISCONNECTED,
+                        state = ConnectionState.PAUSED,
                         activeSsid = WifiHelper.getCurrentSsid(context)
                     )
                 )

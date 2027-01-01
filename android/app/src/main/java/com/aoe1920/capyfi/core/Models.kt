@@ -82,6 +82,31 @@ object DefaultConfig {
             profile.enabled && profile.ssids.any { it.trim().lowercase() == normalized }
         }
     }
+
+    fun matchProfileByRedirectUrl(redirectUrl: String?, profiles: List<ProfileConfig>): ProfileConfig? {
+        if (redirectUrl.isNullOrBlank()) return null
+        val lowered = redirectUrl.trim().lowercase()
+        return profiles.firstOrNull { profile ->
+            if (!profile.enabled) return@firstOrNull false
+            val portalHost = runCatching {
+                java.net.URI(profile.portalUrl).host?.lowercase()
+            }.getOrNull()
+            when (profile.strategy) {
+                ProfileStrategy.HCMUS_WIFI -> {
+                    (portalHost != null && lowered.contains(portalHost)) ||
+                        lowered.contains("/api/captiveportal/") ||
+                        lowered.contains(":8000/index.html")
+                }
+                ProfileStrategy.KTX_AWING -> {
+                    (portalHost != null && lowered.contains(portalHost)) ||
+                        lowered.contains("awingconnect.vn")
+                }
+                ProfileStrategy.GENERIC_FORM -> {
+                    portalHost != null && lowered.contains(portalHost)
+                }
+            }
+        }
+    }
 }
 
 data class ProbeResult(
