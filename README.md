@@ -4,13 +4,15 @@
 
 # CapyFi
 
-Lightweight Windows 11 utility that automatically reconnects expired captive portal Wi-Fi sessions.
+Automatically reconnects expired captive portal Wi-Fi sessions in the background.
 
 <br />
 
-<a href="https://github.com/aoe1920/capyfi/releases/latest">
-  <img src="https://img.shields.io/badge/Download_Setup_EXE-16A34A?style=for-the-badge&logo=windows11&logoColor=white" alt="Download Setup EXE" height="40" />
+<a href="https://github.com/aoe1920/capyfi/releases/latest/download/CapyFi-win-Setup.exe">
+  <img src="https://img.shields.io/badge/Download_for_Windows-16A34A?style=for-the-badge&logo=windows11&logoColor=white" alt="Download for Windows" height="40" />
 </a>
+&nbsp;
+<img src="https://img.shields.io/badge/Android-Coming_Soon-52525B?style=for-the-badge&logo=android&logoColor=white" alt="Android Coming Soon" height="40" />
 
 <br />
 <br />
@@ -22,20 +24,24 @@ Lightweight Windows 11 utility that automatically reconnects expired captive por
 
 </div>
 
-## Quick Start
-
-1. Download and run **`CapyFi-win-Setup.exe`** from [Releases](https://github.com/aoe1920/capyfi/releases/latest).
-2. CapyFi starts automatically and sits quietly in the Windows 11 system tray.
-3. If Windows SmartScreen warns on an unsigned app, click **More info → Run anyway**.
-
 ## Features
 
-- **1-click install & auto-update:** Installs cleanly per-user with no extra runtime needed and preserves your settings across updates.
-- **Auto-reconnect Wi-Fi:** Works in the background for **HCMUS Wi-Fi** (`HCMUS-STUDENT` / `HCMUS-PUBLIC`) and **KTX Awing** (`Free Wi-MESH - Rescue`) with no browser clicks required.
-- **Lightweight & quiet:** Uses virtually no CPU while idle and avoids flashing the Windows 11 Location icon while online.
-- **Simple tray controls:**
-  - **Left-click:** Toggle pause/resume (reconnects immediately on resume).
-  - **Right-click:** Reconnect now, toggle Wi-Fi profiles, toggle **Khởi động cùng Windows**, open logs/config/folder, and check for updates (with live download `%`).
+- **Automatic reconnect:** Detects expired sessions and signs back in for **HCMUS Wi-Fi** and **KTX Awing** with no browser clicks.
+- **Lightweight background service:** Quietly runs in the system tray with minimal resource usage.
+- **Auto-update:** Downloads and applies new versions directly inside the app.
+
+## Platforms
+
+| Platform | Status | Download |
+| :--- | :--- | :--- |
+| **Windows 11** | Available | [CapyFi-win-Setup.exe](https://github.com/aoe1920/capyfi/releases/latest/download/CapyFi-win-Setup.exe) · [All Releases](https://github.com/aoe1920/capyfi/releases/latest) |
+| **Android** | Coming soon | — |
+
+## Quick Start (Windows)
+
+1. Download and run **`CapyFi-win-Setup.exe`**.
+2. If Windows SmartScreen warns, click **More info → Run anyway**.
+3. Left-click the tray icon to pause/resume; right-click for settings and updates.
 
 ## License
 
