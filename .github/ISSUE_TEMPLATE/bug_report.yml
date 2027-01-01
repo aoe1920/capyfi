@@ -1,0 +1,35 @@
+name: Báo lỗi hoặc yêu cầu mạng Wi-Fi mới
+description: Gửi báo lỗi hoặc đề xuất hỗ trợ thêm một captive portal Wi-Fi mới
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Phiên bản CapyFi
+      placeholder: "Ví dụ: v1.0.5"
+    validations:
+      required: true
+  - type: input
+    id: ssid
+    attributes:
+      label: Tên Wi-Fi (SSID)
+      placeholder: "Ví dụ: HCMUS-Student hoặc Free Wi-MESH - Rescue"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Mô tả lỗi hoặc vấn đề
+      placeholder: Điều gì đã xảy ra và bạn mong đợi điều gì?
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log gần nhất (nếu có)
+      description: Mở menu Khác → Nhật ký và dán các dòng liên quan
+      render: json
+    validations:
+      required: false

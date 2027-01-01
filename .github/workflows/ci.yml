@@ -40,3 +40,21 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Run Rust unit tests
         run: cargo test --locked
+      - name: Smoke test CLI once mode
+        shell: pwsh
+        run: |
+          cargo build --locked
+          $smoke = Join-Path $env:RUNNER_TEMP "capyfi-smoke"
+          if (Test-Path $smoke) {
+            Remove-Item -Recurse -Force $smoke
+          }
+          New-Item -ItemType Directory -Force -Path $smoke | Out-Null
+          Copy-Item -Force "target\debug\capyfi.exe" "$smoke\CapyFi.exe"
+          Copy-Item -Recurse -Force "..\config" $smoke
+          & "$smoke\CapyFi.exe" --once
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+          if (-not (Test-Path "$smoke\logs\capyfi.log")) {
+            throw "Expected logs\capyfi.log to be created"
+          }
