@@ -9,8 +9,6 @@ import android.app.Service
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -60,7 +58,8 @@ class CapyFiService : Service() {
     private var wifiNetwork: Network? = null
     private var cachedSsid: String? = null
     private var callbackRegistered = false
-    private val statusBitmaps = mutableMapOf<Int, Bitmap>()
+    private var lastTriggerMs = 0L
+    private var lastTriggerKey = ""
 
     private val networkCallback = buildNetworkCallback()
 
@@ -84,9 +83,10 @@ class CapyFiService : Service() {
 
     private fun handleWifiAvailable(network: Network) {
         wifiNetwork = network
-        cachedSsid = WifiHelper.getCurrentSsid(this, network)
+        val ssid = WifiHelper.getCurrentSsid(this, network)
+        cachedSsid = ssid
         rateLimiter.resetAllFailures()
-        triggerImmediateCheck()
+        triggerImmediateCheckIfNeeded("$network|${ssid.orEmpty()}")
     }
 
     private fun handleWifiCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
@@ -99,8 +99,16 @@ class CapyFiService : Service() {
         }
         if (changed) {
             rateLimiter.resetAllFailures()
-            triggerImmediateCheck()
+            triggerImmediateCheckIfNeeded("$network|${cachedSsid.orEmpty()}")
         }
+    }
+
+    private fun triggerImmediateCheckIfNeeded(key: String) {
+        val now = System.currentTimeMillis()
+        if (key == lastTriggerKey && now - lastTriggerMs < 1500L) return
+        lastTriggerKey = key
+        lastTriggerMs = now
+        triggerImmediateCheck()
     }
 
     private fun handleWifiLost(network: Network) {
@@ -268,7 +276,22 @@ class CapyFiService : Service() {
         val socketFactory = currentNetwork.socketFactory
         val networkDns = object : Dns {
             override fun lookup(hostname: String): List<InetAddress> {
-                return currentNetwork.getAllByName(hostname).toList()
+                runCatching {
+                    val addrs = currentNetwork.getAllByName(hostname)
+                    if (addrs.isNotEmpty()) return addrs.toList()
+                }
+                runCatching { Thread.sleep(250L) }
+                runCatching {
+                    val addrs = currentNetwork.getAllByName(hostname)
+                    if (addrs.isNotEmpty()) return addrs.toList()
+                }
+                findFallbackDnsNetworks(currentNetwork).forEach { fallbackNet ->
+                    runCatching {
+                        val addrs = fallbackNet.getAllByName(hostname)
+                        if (addrs.isNotEmpty()) return addrs.toList()
+                    }
+                }
+                return Dns.SYSTEM.lookup(hostname)
             }
         }
 
@@ -446,6 +469,15 @@ class CapyFiService : Service() {
         }
     }
 
+    private fun findFallbackDnsNetworks(exclude: Network): List<Network> {
+        @Suppress("DEPRECATION")
+        return connectivityManager.allNetworks.filter { candidate ->
+            if (candidate == exclude) return@filter false
+            val caps = connectivityManager.getNetworkCapabilities(candidate) ?: return@filter false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }
+    }
+
     private fun ensureNotificationChannel() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
@@ -502,21 +534,9 @@ class CapyFiService : Service() {
         }
 
         val toggleLabel = if (snap.state == ConnectionState.PAUSED) "Tiếp tục" else "Tạm dừng"
-        val largeIconRes = when (snap.state) {
-            ConnectionState.CONNECTED -> R.drawable.capyfi_icon
-            ConnectionState.CHECKING, ConnectionState.RECONNECTING -> R.drawable.capyfi_status_reconnecting
-            ConnectionState.ERROR -> R.drawable.capyfi_status_error
-            ConnectionState.STANDBY, ConnectionState.PAUSED, ConnectionState.DISCONNECTED -> R.drawable.capyfi_status_paused
-        }
-        val largeIcon = synchronized(statusBitmaps) {
-            statusBitmaps.getOrPut(largeIconRes) {
-                BitmapFactory.decodeResource(resources, largeIconRes)
-            }
-        }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_capyfi)
-            .setLargeIcon(largeIcon)
             .setContentTitle("CapyFi")
             .setContentText(contentText)
             .setContentIntent(openIntent)
