@@ -24,8 +24,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -130,7 +130,7 @@ fun SettingsScreen(
 
         SettingsSection(title = "Quyền chạy nền") {
             SettingsActionRow(
-                icon = Icons.Rounded.Autorenew,
+                icon = Icons.Rounded.Bolt,
                 title = "Tự khởi chạy",
                 subtitle = "Mở cài đặt hệ thống",
                 onClick = onOpenAutostart,
