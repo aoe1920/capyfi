@@ -33,7 +33,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Update
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -113,7 +113,7 @@ fun SettingsScreen(
 
         SettingsSection(title = "Chung") {
             SettingsToggleRow(
-                icon = Icons.Rounded.Update,
+                icon = Icons.Rounded.CloudDownload,
                 title = "Tự kiểm tra cập nhật",
                 subtitle = "Thông báo khi có phiên bản mới",
                 checked = autoCheckUpdates,
@@ -121,8 +121,8 @@ fun SettingsScreen(
             )
             HorizontalDivider(color = colors.divider, thickness = 1.dp)
             SettingsActionRow(
-                icon = Icons.Rounded.CloudDownload,
-                title = "Kiểm tra cập nhật ngay",
+                icon = Icons.Rounded.SystemUpdate,
+                title = "Kiểm tra cập nhật",
                 subtitle = "Phiên bản hiện tại: $appVersion",
                 onClick = onCheckUpdatesNow
             )
