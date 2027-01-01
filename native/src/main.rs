@@ -557,7 +557,6 @@ profiles:
         let reconnected = service.run_cycle("tray_poll");
         assert_eq!(reconnected.status, "reconnected");
         assert_eq!(auth_hits.load(Ordering::SeqCst), 1);
-        assert_eq!(service.reconnects_today(), 1);
 
         let online_1 = service.run_cycle("tray_poll");
         let online_2 = service.run_cycle("tray_poll");

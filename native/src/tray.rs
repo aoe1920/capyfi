@@ -137,7 +137,6 @@ struct UiState {
     status: String,
     ssid: String,
     last_checked: String,
-    reconnects_today: u32,
     paused: bool,
     check_updates: bool,
     checking_updates: bool,
@@ -185,7 +184,6 @@ fn trigger_cycle(
         wake_ui(wake_hwnd);
     }
     let outcome = service.run_cycle(reason);
-    let reconnects_today = service.reconnects_today();
     let now = Local::now().format("%H:%M:%S").to_string();
     let mut should_wake = false;
     {
@@ -197,13 +195,10 @@ fn trigger_cycle(
         } else {
             String::new()
         };
-        let changed = state.status != outcome.status
-            || state.ssid != next_ssid
-            || state.reconnects_today != reconnects_today;
+        let changed = state.status != outcome.status || state.ssid != next_ssid;
         state.status = outcome.status;
         state.ssid = next_ssid;
         state.last_checked = now;
-        state.reconnects_today = reconnects_today;
         if changed || matches!(reason, "tray_manual" | "tray_resume") {
             state.dirty = true;
             should_wake = true;
@@ -245,7 +240,6 @@ pub fn run_tray(
         status: "idle".to_string(),
         ssid: String::new(),
         last_checked: String::new(),
-        reconnects_today: 0,
         paused: false,
         check_updates: initial_check_updates,
         checking_updates: false,
@@ -258,9 +252,8 @@ pub fn run_tray(
 
     let menu = Menu::new();
     let status_item = MenuItem::new("⚪ Đang khởi động...", false, None);
-    let stats_item = MenuItem::new("↻ Hôm nay: 0 lần kết nối lại", false, None);
-    let update_item = MenuItem::new("⬆ Có bản cập nhật mới", true, None);
-    let reconnect_item = MenuItem::new("Kết nối lại ngay", true, None);
+    let update_item = MenuItem::new("Có bản cập nhật mới", true, None);
+    let reconnect_item = MenuItem::new("Kiểm tra & kết nối lại", true, None);
     let pause_item = MenuItem::new("Tạm dừng", true, None);
     let quit_item = MenuItem::new("Thoát", true, None);
 
@@ -280,7 +273,7 @@ pub fn run_tray(
     let more_submenu = Submenu::new("Khác", true);
     let log_item = MenuItem::new("Nhật ký", true, None);
     let config_item = MenuItem::new("Cấu hình", true, None);
-    let folder_item = MenuItem::new("Thư mục cài", true, None);
+    let folder_item = MenuItem::new("Thư mục cài đặt", true, None);
     let autostart_item =
         CheckMenuItem::new("Khởi động cùng Windows", true, is_autostart_enabled(), None);
     let check_update_now_item = MenuItem::new("Kiểm tra cập nhật ngay", true, None);
@@ -302,7 +295,6 @@ pub fn run_tray(
 
     let _ = menu.append_items(&[
         &status_item,
-        &stats_item,
         &PredefinedMenuItem::separator(),
         &reconnect_item,
         &pause_item,
@@ -638,10 +630,6 @@ pub fn run_tray(
             };
             if let Some(snap) = snapshot {
                 status_item.set_text(snap.status_menu_text());
-                stats_item.set_text(format!(
-                    "↻ Hôm nay: {} lần kết nối lại",
-                    snap.reconnects_today
-                ));
                 pause_item.set_text(if snap.paused {
                     "Tiếp tục"
                 } else {
@@ -662,22 +650,22 @@ pub fn run_tray(
                 if let Some(ref info) = snap.update {
                     if snap.update_downloading {
                         let label = match snap.update_progress {
-                            Some(pct) => format!("⏳ Đang tải {pct}%..."),
-                            None => "⏳ Đang tải bản cập nhật...".to_string(),
+                            Some(pct) => format!("Đang tải {pct}%..."),
+                            None => "Đang tải bản cập nhật...".to_string(),
                         };
                         update_item.set_text(label);
                         update_item.set_enabled(false);
                     } else {
                         let label = if info.velopack_update.is_some() {
-                            format!("⬆ Cập nhật & khởi động lại v{}", info.latest_version)
+                            format!("Cập nhật & khởi động lại v{}", info.latest_version)
                         } else {
-                            format!("⬆ Tải bản v{}", info.latest_version)
+                            format!("Tải bản v{}", info.latest_version)
                         };
                         update_item.set_text(label);
                         update_item.set_enabled(true);
                     }
                     if !update_inserted {
-                        let _ = menu.insert(&update_item, 1);
+                        let _ = menu.insert(&update_item, 2);
                         update_inserted = true;
                     }
                 }
