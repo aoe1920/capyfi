@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aoe1920.capyfi.core.UpdateInfo
@@ -485,7 +486,7 @@ fun MitLicenseBottomSheet(onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Giấy phép MIT",
+                text = "MIT License",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = colors.textPrimary
@@ -496,12 +497,35 @@ fun MitLicenseBottomSheet(onDismiss: () -> Unit) {
                 fontFamily = FontFamily.Monospace,
                 color = colors.textSecondary
             )
-            Text(
-                text = "Phần mềm được phát hành mã nguồn mở theo giấy phép MIT. Bạn được quyền sử dụng, sao chép, chỉnh sửa và phân phối kèm theo thông báo bản quyền gốc.\n\nCapyFi không thu thập dữ liệu cá nhân, không chứa quảng cáo và chỉ kết nối đến GitHub Releases khi kiểm tra cập nhật.",
-                fontSize = 13.sp,
-                lineHeight = 20.sp,
-                color = colors.textSecondary
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:",
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    textAlign = TextAlign.Justify,
+                    color = colors.textSecondary
+                )
+                Text(
+                    text = "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.",
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    textAlign = TextAlign.Justify,
+                    color = colors.textSecondary
+                )
+                Text(
+                    text = "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    textAlign = TextAlign.Justify,
+                    color = colors.textSecondary
+                )
+            }
             Button(
                 onClick = onDismiss,
                 modifier = Modifier
