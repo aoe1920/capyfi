@@ -60,6 +60,8 @@ class CapyFiService : Service() {
     private var callbackRegistered = false
     private var lastTriggerMs = 0L
     private var lastTriggerKey = ""
+    private var lastNetworkValidated: Boolean? = null
+    private var lastCaptivePortal: Boolean? = null
 
     private val networkCallback = buildNetworkCallback()
 
@@ -85,6 +87,9 @@ class CapyFiService : Service() {
         wifiNetwork = network
         val ssid = WifiHelper.getCurrentSsid(this, network)
         cachedSsid = ssid
+        val caps = connectivityManager.getNetworkCapabilities(network)
+        lastNetworkValidated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        lastCaptivePortal = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
         rateLimiter.resetAllFailures()
         triggerImmediateCheckIfNeeded("$network|${ssid.orEmpty()}")
     }
@@ -92,14 +97,22 @@ class CapyFiService : Service() {
     private fun handleWifiCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
         if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return
         val newSsid = WifiHelper.extractSsid(caps)
-        val changed = wifiNetwork != network || (newSsid != null && newSsid != cachedSsid)
+        val isValidated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        val isCaptive = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+        val connectivityDropped = (lastNetworkValidated == true && !isValidated) ||
+            (lastCaptivePortal == false && isCaptive)
+        val changed = wifiNetwork != network ||
+            (newSsid != null && newSsid != cachedSsid) ||
+            connectivityDropped
         wifiNetwork = network
+        lastNetworkValidated = isValidated
+        lastCaptivePortal = isCaptive
         if (newSsid != null) {
             cachedSsid = newSsid
         }
         if (changed) {
             rateLimiter.resetAllFailures()
-            triggerImmediateCheckIfNeeded("$network|${cachedSsid.orEmpty()}")
+            triggerImmediateCheckIfNeeded("$network|${cachedSsid.orEmpty()}|$isValidated|$isCaptive")
         }
     }
 
@@ -115,6 +128,8 @@ class CapyFiService : Service() {
         if (wifiNetwork == network) {
             wifiNetwork = null
             cachedSsid = null
+            lastNetworkValidated = null
+            lastCaptivePortal = null
             updateSnapshot(
                 _snapshot.value.copy(
                     state = if (prefs.paused) ConnectionState.PAUSED else ConnectionState.DISCONNECTED,
@@ -323,6 +338,9 @@ class CapyFiService : Service() {
             if (result.online) {
                 val prevState = _snapshot.value.state
                 rateLimiter.recordSuccess(matched?.id ?: "default")
+                if (lastNetworkValidated == false || lastCaptivePortal == true) {
+                    reportNetworkStatus(currentNetwork, true)
+                }
                 val isManaged = matched != null
                 val nextState = if (isManaged) ConnectionState.CONNECTED else ConnectionState.STANDBY
                 updateSnapshot(
@@ -383,6 +401,9 @@ class CapyFiService : Service() {
 
             val decision = rateLimiter.canAttempt(matched.id, matched.cooldownSeconds)
             if (!force && !decision.allowed) {
+                if (lastNetworkValidated == true) {
+                    reportNetworkStatus(currentNetwork, false)
+                }
                 updateSnapshot(
                     _snapshot.value.copy(
                         state = ConnectionState.ERROR,
@@ -424,6 +445,7 @@ class CapyFiService : Service() {
 
             if (authResult.success && afterAuth.online) {
                 rateLimiter.recordSuccess(matched.id)
+                reportNetworkStatus(currentNetwork, true)
                 updateSnapshot(
                     ServiceSnapshot(
                         state = ConnectionState.CONNECTED,
@@ -466,6 +488,12 @@ class CapyFiService : Service() {
             refreshNotification()
         } finally {
             runCatching { connectivityManager.bindProcessToNetwork(previousBound) }
+        }
+    }
+
+    private fun reportNetworkStatus(network: Network, hasConnectivity: Boolean) {
+        runCatching {
+            connectivityManager.reportNetworkConnectivity(network, hasConnectivity)
         }
     }
 

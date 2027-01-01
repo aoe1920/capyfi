@@ -121,6 +121,8 @@ class ConnectivityProbe(
         val request = Request.Builder()
             .url(endpoint.url)
             .header("User-Agent", userAgent)
+            .header("Cache-Control", "no-cache")
+            .header("Pragma", "no-cache")
             .get()
             .build()
 
