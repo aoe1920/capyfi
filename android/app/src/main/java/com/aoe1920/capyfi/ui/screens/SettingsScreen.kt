@@ -116,7 +116,7 @@ fun SettingsScreen(
         SettingsSection(title = "Chung") {
             SettingsToggleRow(
                 icon = Icons.Rounded.CloudDownload,
-                title = "Tự kiểm tra cập nhật",
+                title = "Tự động kiểm tra cập nhật",
                 subtitle = "Thông báo khi có phiên bản mới",
                 checked = autoCheckUpdates,
                 onCheckedChange = onToggleAutoCheckUpdates
