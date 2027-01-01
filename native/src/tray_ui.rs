@@ -188,7 +188,11 @@ impl TrayMenu {
         let check_update_now_item = MenuItem::new("Kiểm tra cập nhật ngay", true, None);
         let update_toggle_item =
             CheckMenuItem::new("Tự kiểm tra cập nhật", true, initial_check_updates, None);
-        let footer_item = MenuItem::new(format!("v{APP_VERSION} · © 2027 aoe1920"), false, None);
+        let footer_item = MenuItem::new(
+            format!("v{APP_VERSION} · © 2027 CapyFi · aoe1920"),
+            false,
+            None,
+        );
         let _ = more_submenu.append_items(&[
             &log_item,
             &config_item,
