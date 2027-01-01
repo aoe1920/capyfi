@@ -162,7 +162,7 @@ impl TrayMenu {
         let menu = Menu::new();
         let status_item = MenuItem::new("⚪ Đang khởi động...", false, None);
         let update_item = MenuItem::new("Có bản cập nhật mới", true, None);
-        let reconnect_item = MenuItem::new("Kiểm tra & kết nối lại", true, None);
+        let reconnect_item = MenuItem::new("Kiểm tra && kết nối lại", true, None);
         let pause_item = MenuItem::new("Tạm dừng", true, None);
         let quit_item = MenuItem::new("Thoát", true, None);
 
