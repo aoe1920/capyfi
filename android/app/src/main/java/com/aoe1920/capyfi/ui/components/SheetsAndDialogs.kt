@@ -340,7 +340,7 @@ fun PermissionsBottomSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Cấp quyền chạy nền",
+                text = "Cấp quyền",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = colors.textPrimary
@@ -372,18 +372,6 @@ fun PermissionsBottomSheet(
                 subtitle = "Tránh bị hệ thống tự tắt khi khóa màn hình",
                 granted = status.batteryUnrestricted,
                 onClick = onRequestBattery
-            )
-
-            Text(
-                text = "Lưu ý cho Xiaomi, Oppo, Samsung: hãy bật Tự khởi chạy và chọn Không hạn chế pin trong cài đặt ứng dụng nếu máy vẫn tự tắt nền.",
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
-                color = colors.textSecondary,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.background)
-                    .padding(12.dp)
             )
 
             Button(
