@@ -4,6 +4,7 @@ use crate::probe::{ConnectivityProbe, ProbeResult};
 use crate::profiles::authenticate_profile;
 use crate::rate_limiter::RateLimiter;
 use crate::windows::get_active_wifi_ssid;
+use chrono::Local;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -19,6 +20,8 @@ struct ServiceState {
     rate_limiter: RateLimiter,
     enabled_profiles: HashSet<String>,
     last_outcome: Option<String>,
+    reconnect_day: String,
+    reconnects_today: u32,
 }
 
 pub struct CapyFiService {
@@ -61,9 +64,21 @@ impl CapyFiService {
                 rate_limiter,
                 enabled_profiles,
                 last_outcome: None,
+                reconnect_day: Local::now().format("%Y-%m-%d").to_string(),
+                reconnects_today: 0,
             }),
             cycle_lock: Mutex::new(()),
         }
+    }
+
+    pub fn reconnects_today(&self) -> u32 {
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.reconnect_day != today {
+            state.reconnect_day = today;
+            state.reconnects_today = 0;
+        }
+        state.reconnects_today
     }
 
     pub fn is_profile_enabled(&self, name: &str) -> bool {
@@ -283,9 +298,15 @@ impl CapyFiService {
         let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
 
         if verified_online {
+            let today = Local::now().format("%Y-%m-%d").to_string();
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             state.rate_limiter.record_success(&profile.name);
             state.last_outcome = Some("reconnected".to_string());
+            if state.reconnect_day != today {
+                state.reconnect_day = today;
+                state.reconnects_today = 0;
+            }
+            state.reconnects_today = state.reconnects_today.saturating_add(1);
             drop(state);
 
             self.logger.log(

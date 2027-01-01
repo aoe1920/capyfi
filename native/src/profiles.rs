@@ -216,6 +216,7 @@ pub fn authenticate_profile(profile: &ProfileConfig, redirect_url: Option<&str>)
     match profile.strategy.as_str() {
         "hcmus_wifi" => authenticate_hcmus(&agent, profile, redirect_url),
         "ktx_awing" => authenticate_ktx_awing(&agent, profile, redirect_url),
+        "generic_form" => authenticate_generic_form(&agent, profile, redirect_url),
         other => AuthResult {
             success: false,
             mode: "http",
@@ -435,6 +436,107 @@ pub fn fetch_awing_campaign_form(agent: &Agent, page_url: &str) -> Result<Parsed
         .map_err(|e| format!("GetCampaignHtml non-JSON: {e}"))?;
     extract_authen_form(&camp_dto, page_url)
         .ok_or_else(|| "No <form> found in contentAuthenForm or loginHtml".to_string())
+}
+
+fn authenticate_generic_form(
+    agent: &Agent,
+    profile: &ProfileConfig,
+    redirect_url: Option<&str>,
+) -> AuthResult {
+    let mut current_url = resolve_target_url(profile, redirect_url);
+    let mut final_url = current_url.clone();
+    let mut final_body = String::new();
+    let mut final_status = 0u16;
+
+    for _ in 0..4 {
+        let mut resp = match agent.get(&current_url).call() {
+            Ok(r) => r,
+            Err(err) => {
+                return AuthResult {
+                    success: false,
+                    mode: "http",
+                    http_status: None,
+                    detail: format!("GET failed: {err}"),
+                };
+            }
+        };
+        final_status = resp.status().as_u16();
+        final_url = resp.get_uri().to_string();
+        if final_status >= 400 {
+            return AuthResult {
+                success: false,
+                mode: "http",
+                http_status: Some(final_status),
+                detail: format!("GET returned HTTP {final_status}"),
+            };
+        }
+        final_body = resp.body_mut().read_to_string().unwrap_or_default();
+        match extract_html_redirect(&final_body, &final_url) {
+            Some(next) if next != final_url => current_url = next,
+            _ => break,
+        }
+    }
+
+    let Some(mut parsed_form) = parse_html_form(&final_body, &final_url) else {
+        return AuthResult {
+            success: false,
+            mode: "http",
+            http_status: Some(final_status),
+            detail: format!("No HTML form found at {final_url}"),
+        };
+    };
+
+    if profile.http.countdown_seconds > 0.0 {
+        thread::sleep(Duration::from_secs_f64(profile.http.countdown_seconds));
+    }
+
+    let submit_url = if !profile.http.submit_url.trim().is_empty() {
+        profile.http.submit_url.trim().to_string()
+    } else {
+        parsed_form.action_url
+    };
+    for (k, v) in &profile.http.extra_payload {
+        parsed_form.fields.insert(k.clone(), v.clone());
+    }
+
+    let method = if !profile.http.method.trim().is_empty() {
+        profile.http.method.trim().to_uppercase()
+    } else {
+        parsed_form.method
+    };
+
+    let pairs: Vec<(&str, &str)> = parsed_form
+        .fields
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+
+    let result = if method == "GET" {
+        agent.get(&submit_url).query_pairs(pairs).call()
+    } else {
+        agent
+            .post(&submit_url)
+            .header("Referer", &final_url)
+            .send_form(pairs)
+    };
+
+    match result {
+        Ok(resp) => {
+            let status = resp.status().as_u16();
+            AuthResult {
+                success: (200..400).contains(&status),
+                mode: "http",
+                http_status: Some(status),
+                detail: format!("Submitted generic form to {submit_url}"),
+            }
+        }
+        Err(err) => AuthResult {
+            success: false,
+            mode: "http",
+            http_status: None,
+            detail: format!("Submit failed: {err}"),
+        },
+    }
 }
 
 fn authenticate_ktx_awing(

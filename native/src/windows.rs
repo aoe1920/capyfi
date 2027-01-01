@@ -1,11 +1,14 @@
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
+use std::sync::mpsc::Sender;
 use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, HANDLE};
 use windows_sys::Win32::NetworkManagement::WiFi::{
-    wlan_interface_state_connected, wlan_intf_opcode_current_connection, WlanCloseHandle,
-    WlanEnumInterfaces, WlanFreeMemory, WlanOpenHandle, WlanQueryInterface,
-    WLAN_CONNECTION_ATTRIBUTES, WLAN_INTERFACE_INFO_LIST, WLAN_OPCODE_VALUE_TYPE,
+    wlan_interface_state_connected, wlan_intf_opcode_current_connection,
+    wlan_notification_acm_connection_complete, WlanCloseHandle, WlanEnumInterfaces, WlanFreeMemory,
+    WlanOpenHandle, WlanQueryInterface, WlanRegisterNotification, L2_NOTIFICATION_DATA,
+    WLAN_CONNECTION_ATTRIBUTES, WLAN_INTERFACE_INFO_LIST, WLAN_NOTIFICATION_SOURCE_ACM,
+    WLAN_NOTIFICATION_SOURCE_NONE, WLAN_OPCODE_VALUE_TYPE,
 };
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
@@ -27,6 +30,87 @@ pub fn decode_dot11_ssid(bytes: &[u8]) -> Option<String> {
         None
     } else {
         Some(ssid)
+    }
+}
+
+pub struct WlanEventWatcher {
+    handle: HANDLE,
+    context: *mut Sender<()>,
+}
+
+unsafe impl Send for WlanEventWatcher {}
+
+unsafe extern "system" fn wlan_notification_callback(
+    data: *mut L2_NOTIFICATION_DATA,
+    context: *mut core::ffi::c_void,
+) {
+    if data.is_null() || context.is_null() {
+        return;
+    }
+    let event = &*data;
+    if event.NotificationSource == WLAN_NOTIFICATION_SOURCE_ACM
+        && event.NotificationCode == wlan_notification_acm_connection_complete as u32
+    {
+        let sender = &*(context as *const Sender<()>);
+        let _ = sender.send(());
+    }
+}
+
+pub fn start_wlan_watcher(sender: Sender<()>) -> Option<WlanEventWatcher> {
+    unsafe {
+        let mut negotiated_version: u32 = 0;
+        let mut client_handle: HANDLE = std::ptr::null_mut();
+        if WlanOpenHandle(
+            2,
+            std::ptr::null(),
+            &mut negotiated_version,
+            &mut client_handle,
+        ) != ERROR_SUCCESS
+        {
+            return None;
+        }
+        let context = Box::into_raw(Box::new(sender));
+        let mut prev_source: u32 = 0;
+        let status = WlanRegisterNotification(
+            client_handle,
+            WLAN_NOTIFICATION_SOURCE_ACM,
+            1,
+            Some(wlan_notification_callback),
+            context as *const core::ffi::c_void,
+            std::ptr::null(),
+            &mut prev_source,
+        );
+        if status != ERROR_SUCCESS {
+            let _ = Box::from_raw(context);
+            WlanCloseHandle(client_handle, std::ptr::null());
+            return None;
+        }
+        Some(WlanEventWatcher {
+            handle: client_handle,
+            context,
+        })
+    }
+}
+
+impl Drop for WlanEventWatcher {
+    fn drop(&mut self) {
+        unsafe {
+            let mut prev_source: u32 = 0;
+            WlanRegisterNotification(
+                self.handle,
+                WLAN_NOTIFICATION_SOURCE_NONE,
+                1,
+                None,
+                std::ptr::null(),
+                std::ptr::null(),
+                &mut prev_source,
+            );
+            WlanCloseHandle(self.handle, std::ptr::null());
+            if !self.context.is_null() {
+                let _ = Box::from_raw(self.context);
+                self.context = std::ptr::null_mut();
+            }
+        }
     }
 }
 

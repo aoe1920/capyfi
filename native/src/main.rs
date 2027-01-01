@@ -550,6 +550,7 @@ profiles:
         let reconnected = service.run_cycle("tray_poll");
         assert_eq!(reconnected.status, "reconnected");
         assert_eq!(auth_hits.load(Ordering::SeqCst), 1);
+        assert_eq!(service.reconnects_today(), 1);
 
         let online_1 = service.run_cycle("tray_poll");
         let online_2 = service.run_cycle("tray_poll");
@@ -636,6 +637,50 @@ profiles:
                 default_serial: String::new(),
                 countdown_seconds: 0.0,
                 extra_payload: HashMap::new(),
+            },
+        };
+
+        let res = authenticate_profile(&profile, None);
+        assert!(res.success);
+        assert_eq!(res.http_status, Some(200));
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn test_authenticate_generic_form_flow() {
+        let (base, handle) = spawn_http_server(2, |_, req| {
+            if req.starts_with("GET /portal") {
+                let html = r#"<form method="post" action="/accept"><input type="hidden" name="session" value="xyz789"></form>"#;
+                return format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
+                    html.len()
+                );
+            }
+            assert!(req.starts_with("POST /accept"));
+            assert!(req.contains("session=xyz789"));
+            assert!(req.contains("agree=1"));
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_string()
+        });
+
+        let mut extra_payload = HashMap::new();
+        extra_payload.insert("agree".to_string(), "1".to_string());
+
+        let profile = ProfileConfig {
+            name: "cafe_wifi".to_string(),
+            enabled: true,
+            display_name: Some("Cafe Guest".to_string()),
+            ssids: vec!["Cafe-Guest".to_string()],
+            portal_url: format!("{base}/portal"),
+            strategy: "generic_form".to_string(),
+            cooldown_seconds: 60,
+            timeout_seconds: 5.0,
+            http: HttpProfileConfig {
+                method: "POST".to_string(),
+                submit_url: String::new(),
+                logon_path: String::new(),
+                default_serial: String::new(),
+                countdown_seconds: 0.0,
+                extra_payload,
             },
         };
 
