@@ -13,6 +13,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
@@ -62,6 +63,9 @@ class CapyFiService : Service() {
     private var lastTriggerKey = ""
     private var lastNetworkValidated: Boolean? = null
     private var lastCaptivePortal: Boolean? = null
+    private var transientRetryUntilMs = 0L
+    private var lastTransientLogMs = 0L
+    private var lastPortalUrl: String? = null
 
     private val networkCallback = buildNetworkCallback()
 
@@ -130,6 +134,8 @@ class CapyFiService : Service() {
             cachedSsid = null
             lastNetworkValidated = null
             lastCaptivePortal = null
+            transientRetryUntilMs = 0L
+            lastPortalUrl = null
             updateSnapshot(
                 _snapshot.value.copy(
                     state = if (prefs.paused) ConnectionState.PAUSED else ConnectionState.DISCONNECTED,
@@ -289,7 +295,19 @@ class CapyFiService : Service() {
         }
         var matched = DefaultConfig.matchProfile(ssid, profiles)
         val socketFactory = currentNetwork.socketFactory
-        val networkDns = object : Dns {
+        val wifiOnlyDns = object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> {
+                runCatching {
+                    val addrs = currentNetwork.getAllByName(hostname)
+                    if (addrs.isNotEmpty()) return addrs.toList()
+                }
+                runCatching { Thread.sleep(250L) }
+                val retry = currentNetwork.getAllByName(hostname)
+                if (retry.isNotEmpty()) return retry.toList()
+                throw java.net.UnknownHostException("Wi-Fi DNS failed for $hostname")
+            }
+        }
+        val authDns = object : Dns {
             override fun lookup(hostname: String): List<InetAddress> {
                 runCatching {
                     val addrs = currentNetwork.getAllByName(hostname)
@@ -311,6 +329,7 @@ class CapyFiService : Service() {
         }
 
         if (force) {
+            transientRetryUntilMs = 0L
             updateSnapshot(
                 _snapshot.value.copy(
                     state = ConnectionState.CHECKING,
@@ -324,7 +343,7 @@ class CapyFiService : Service() {
         val probe = ConnectivityProbe(
             client = NetworkClientFactory.createProbeClient(
                 socketFactory = socketFactory,
-                dns = networkDns
+                dns = wifiOnlyDns
             ),
             userAgent = "CapyFi-Android/${BuildConfig.VERSION_NAME}"
         )
@@ -337,6 +356,8 @@ class CapyFiService : Service() {
 
             if (result.online) {
                 val prevState = _snapshot.value.state
+                transientRetryUntilMs = 0L
+                lastPortalUrl = null
                 rateLimiter.recordSuccess(matched?.id ?: "default")
                 if (lastNetworkValidated == false || lastCaptivePortal == true) {
                     reportNetworkStatus(currentNetwork, true)
@@ -399,6 +420,12 @@ class CapyFiService : Service() {
                 return
             }
 
+            lastPortalUrl = result.redirectUrl?.takeIf { it.isNotBlank() } ?: matched.portalUrl
+
+            if (!force && now < transientRetryUntilMs) {
+                return
+            }
+
             val decision = rateLimiter.canAttempt(matched.id, matched.cooldownSeconds)
             if (!force && !decision.allowed) {
                 if (lastNetworkValidated == true) {
@@ -430,7 +457,7 @@ class CapyFiService : Service() {
             val authenticator = ProfileAuthenticator(
                 userAgent = "Mozilla/5.0 (Linux; Android) CapyFi/${BuildConfig.VERSION_NAME}",
                 socketFactory = socketFactory,
-                dns = networkDns
+                dns = authDns
             )
             val authResult = authenticator.authenticate(matched, result.redirectUrl)
             var afterAuth = probe.check()
@@ -444,6 +471,8 @@ class CapyFiService : Service() {
             val finishTime = System.currentTimeMillis()
 
             if (authResult.success && afterAuth.online) {
+                transientRetryUntilMs = 0L
+                lastPortalUrl = null
                 rateLimiter.recordSuccess(matched.id)
                 reportNetworkStatus(currentNetwork, true)
                 updateSnapshot(
@@ -463,27 +492,53 @@ class CapyFiService : Service() {
                     latencyMs = afterAuth.latencyMs
                 )
             } else {
-                val waitSec = rateLimiter.recordFailure(matched.id, matched.cooldownSeconds).toInt()
-                val failureReason = if (authResult.success) {
-                    "Đã gửi đăng nhập nhưng chưa có Internet (HTTP ${afterAuth.httpStatus ?: "-"})"
-                } else {
-                    authResult.detail
-                }
-                updateSnapshot(
-                    ServiceSnapshot(
-                        state = ConnectionState.ERROR,
-                        activeSsid = ssid ?: matched.subtitle,
-                        activeProfileId = matched.id,
-                        lastCheckedMs = finishTime,
-                        lastLatencyMs = afterAuth.latencyMs,
-                        lastDebugDetail = failureReason
+                val isTransientNoPortal = !result.captiveDetected &&
+                    !authResult.success &&
+                    authResult.httpStatus == null
+                if (isTransientNoPortal) {
+                    transientRetryUntilMs = finishTime + TRANSIENT_RETRY_MS
+                    updateSnapshot(
+                        ServiceSnapshot(
+                            state = ConnectionState.ERROR,
+                            activeSsid = ssid ?: matched.subtitle,
+                            activeProfileId = matched.id,
+                            lastCheckedMs = finishTime,
+                            lastLatencyMs = afterAuth.latencyMs,
+                            lastDebugDetail = authResult.detail
+                        )
                     )
-                )
-                logStore.append(
-                    title = "Đăng nhập thất bại (chờ ${waitSec}s)",
-                    detail = "${ssid ?: matched.title} · $failureReason",
-                    category = LogCategory.ERROR
-                )
+                    if (finishTime - lastTransientLogMs >= 60_000L || force) {
+                        lastTransientLogMs = finishTime
+                        logStore.append(
+                            title = "Chưa có phản hồi mạng (thử lại sau 12s)",
+                            detail = "${ssid ?: matched.title} · ${authResult.detail}",
+                            category = LogCategory.ERROR
+                        )
+                    }
+                } else {
+                    transientRetryUntilMs = 0L
+                    val waitSec = rateLimiter.recordFailure(matched.id, matched.cooldownSeconds).toInt()
+                    val failureReason = if (authResult.success) {
+                        "Đã gửi đăng nhập nhưng chưa có Internet (HTTP ${afterAuth.httpStatus ?: "-"})"
+                    } else {
+                        authResult.detail
+                    }
+                    updateSnapshot(
+                        ServiceSnapshot(
+                            state = ConnectionState.ERROR,
+                            activeSsid = ssid ?: matched.subtitle,
+                            activeProfileId = matched.id,
+                            lastCheckedMs = finishTime,
+                            lastLatencyMs = afterAuth.latencyMs,
+                            lastDebugDetail = failureReason
+                        )
+                    )
+                    logStore.append(
+                        title = "Đăng nhập thất bại (chờ ${waitSec}s)",
+                        detail = "${ssid ?: matched.title} · $failureReason",
+                        category = LogCategory.ERROR
+                    )
+                }
             }
             refreshNotification()
         } finally {
@@ -563,7 +618,7 @@ class CapyFiService : Service() {
 
         val toggleLabel = if (snap.state == ConnectionState.PAUSED) "Tiếp tục" else "Tạm dừng"
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_capyfi)
             .setContentTitle("CapyFi")
             .setContentText(contentText)
@@ -573,12 +628,26 @@ class CapyFiService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .addAction(0, toggleLabel, pauseOrResumeIntent)
             .addAction(0, "Kiểm tra lại", checkIntent)
-            .build()
+
+        val portalFallback = lastPortalUrl
+        if (snap.state == ConnectionState.ERROR && !portalFallback.isNullOrBlank()) {
+            val openPortalIntent = PendingIntent.getActivity(
+                this,
+                3,
+                Intent(Intent.ACTION_VIEW, Uri.parse(portalFallback))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "Đăng nhập", openPortalIntent)
+        }
+
+        return builder.build()
     }
 
     companion object {
         const val CHANNEL_ID = "capyfi_status"
         const val NOTIFICATION_ID = 1001
+        const val TRANSIENT_RETRY_MS = 12_000L
         const val ACTION_START = "com.aoe1920.capyfi.START"
         const val ACTION_PAUSE = "com.aoe1920.capyfi.PAUSE"
         const val ACTION_RESUME = "com.aoe1920.capyfi.RESUME"

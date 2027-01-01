@@ -49,6 +49,12 @@ object DefaultConfig {
         expectedBody = "Microsoft Connect Test"
     )
 
+    val CAPTIVE_PROBE = ProbeEndpoint(
+        url = "http://captive.apple.com/hotspot-detect.html",
+        expectedStatus = 200,
+        expectedBody = "Success"
+    )
+
     val PROFILES = listOf(
         ProfileConfig(
             id = "hcmus_wifi",

@@ -99,7 +99,8 @@ object NetworkClientFactory {
 class ConnectivityProbe(
     private val endpoints: List<ProbeEndpoint> = listOf(
         DefaultConfig.PRIMARY_PROBE,
-        DefaultConfig.FALLBACK_PROBE
+        DefaultConfig.FALLBACK_PROBE,
+        DefaultConfig.CAPTIVE_PROBE
     ),
     private val client: OkHttpClient = NetworkClientFactory.createProbeClient(),
     private val userAgent: String = "CapyFi-Android/1.0.5"
