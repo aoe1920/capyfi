@@ -6,6 +6,7 @@ mod probe;
 mod profiles;
 mod rate_limiter;
 mod service;
+mod toast;
 mod tray;
 mod updater;
 mod windows;
@@ -694,5 +695,15 @@ profiles:
         assert!(res.success);
         assert_eq!(res.http_status, Some(200));
         handle.join().unwrap();
+    }
+
+    #[test]
+    fn test_build_update_toast_xml() {
+        let in_app = crate::toast::build_update_toast_xml("1.0.3", true);
+        assert!(in_app.contains("v1.0.3"));
+        assert!(in_app.contains("tự động"));
+        let browser = crate::toast::build_update_toast_xml("1.0.3&<x>", false);
+        assert!(browser.contains("1.0.3&amp;&lt;x&gt;"));
+        assert!(browser.contains("trang tải xuống"));
     }
 }

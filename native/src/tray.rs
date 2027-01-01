@@ -1,6 +1,7 @@
 use crate::config::{persist_check_updates, persist_profile_enabled};
 use crate::logger::LogFields;
 use crate::service::CapyFiService;
+use crate::toast::show_update_toast;
 use crate::updater::{apply_velopack_update, check_latest_release, UpdateInfo, APP_VERSION};
 use crate::windows::{
     is_autostart_enabled, open_path, open_shell_target, set_autostart, start_wlan_watcher, to_wide,
@@ -29,7 +30,7 @@ const ICON_RECONNECTING: &[u8] = include_bytes!("../../assets/tray_reconnecting.
 const ICON_ERROR: &[u8] = include_bytes!("../../assets/tray_error.png");
 const ICON_PAUSED: &[u8] = include_bytes!("../../assets/tray_paused.png");
 
-fn wake_ui(hwnd_val: isize) {
+pub(crate) fn wake_ui(hwnd_val: isize) {
     if hwnd_val != 0 {
         unsafe {
             PostMessageW(hwnd_val as HWND, WM_APP_WAKE, 0, 0);
@@ -68,6 +69,21 @@ fn create_event_window() -> HWND {
             hinstance,
             std::ptr::null(),
         )
+    }
+}
+
+fn status_label_plain(status: &str) -> &str {
+    match status {
+        "online" => "Đã kết nối",
+        "reconnected" => "Đã kết nối lại",
+        "reconnecting" => "Đang kết nối lại...",
+        "rate_limited" => "Đang chờ cooldown",
+        "failed" => "Lỗi kết nối",
+        "no_wifi" => "Chưa kết nối Wi-Fi",
+        "unmanaged_ssid" => "Wi-Fi ngoài danh sách",
+        "profile_paused" => "Profile đang tạm dừng",
+        "paused" => "Đã tạm dừng",
+        _ => "Đang khởi động...",
     }
 }
 
@@ -158,7 +174,7 @@ impl UiState {
     }
 
     fn tooltip_text(&self) -> String {
-        let base = status_label_base(&self.status);
+        let base = status_label_plain(&self.status);
         let text = if !self.ssid.is_empty()
             && !matches!(self.status.as_str(), "no_wifi" | "idle" | "paused")
         {
@@ -206,6 +222,83 @@ fn trigger_cycle(
     }
     if should_wake {
         wake_ui(wake_hwnd);
+    }
+}
+
+fn trigger_update_download(
+    service: &Arc<CapyFiService>,
+    ui: &Arc<Mutex<UiState>>,
+    wake_hwnd: isize,
+) {
+    let maybe_info = {
+        let mut state = ui.lock().unwrap_or_else(|e| e.into_inner());
+        if state.update_downloading {
+            None
+        } else if let Some(info) = state.update.clone() {
+            if info.velopack_update.is_some() {
+                state.update_downloading = true;
+                state.update_progress = Some(0);
+                state.dirty = true;
+            }
+            Some(info)
+        } else {
+            None
+        }
+    };
+    let Some(info) = maybe_info else {
+        return;
+    };
+    if let Some(vp_info) = info.velopack_update {
+        let svc = Arc::clone(service);
+        let ui_clone = Arc::clone(ui);
+        let ui_progress = Arc::clone(ui);
+        let fallback_url = info.release_url.clone();
+        let (prog_tx, prog_rx) = mpsc::channel::<i16>();
+        wake_ui(wake_hwnd);
+        thread::spawn(move || {
+            let mut last_pct: i16 = -1;
+            while let Ok(pct) = prog_rx.recv() {
+                let clamped = pct.clamp(0, 100);
+                if clamped != last_pct {
+                    last_pct = clamped;
+                    let mut state = ui_progress.lock().unwrap_or_else(|e| e.into_inner());
+                    state.update_progress = Some(clamped);
+                    state.dirty = true;
+                    drop(state);
+                    wake_ui(wake_hwnd);
+                }
+            }
+        });
+        thread::spawn(move || {
+            svc.logger.log(
+                "INFO",
+                "Starting Velopack in-app update",
+                LogFields {
+                    outcome: Some("update_applying"),
+                    ..Default::default()
+                },
+            );
+            if let Err(err) = apply_velopack_update(&vp_info, Some(prog_tx)) {
+                let msg = format!("Velopack update failed ({err}); opening browser");
+                svc.logger.log(
+                    "WARNING",
+                    &msg,
+                    LogFields {
+                        outcome: Some("update_failed"),
+                        ..Default::default()
+                    },
+                );
+                let mut state = ui_clone.lock().unwrap_or_else(|e| e.into_inner());
+                state.update_downloading = false;
+                state.update_progress = None;
+                state.dirty = true;
+                drop(state);
+                wake_ui(wake_hwnd);
+                open_shell_target(&fallback_url);
+            }
+        });
+    } else {
+        open_shell_target(&info.release_url);
     }
 }
 
@@ -358,12 +451,18 @@ pub fn run_tray(
         });
     }
 
+    let (toast_tx, toast_rx) = mpsc::channel::<()>();
+
     if initial_check_updates {
         let svc = Arc::clone(&service);
         let ui_clone = Arc::clone(&ui);
+        let root_for_toast = app_root.clone();
+        let toast_activate_tx = toast_tx.clone();
         thread::spawn(move || {
             if let Some(info) = check_latest_release(APP_VERSION) {
-                let msg = format!("Update available: v{}", info.latest_version);
+                let version = info.latest_version.clone();
+                let can_in_app = info.velopack_update.is_some();
+                let msg = format!("Update available: v{version}");
                 svc.logger.log(
                     "INFO",
                     &msg,
@@ -377,6 +476,23 @@ pub fn run_tray(
                 state.dirty = true;
                 drop(state);
                 wake_ui(wake_hwnd);
+                if let Err(err) = show_update_toast(
+                    &root_for_toast,
+                    &version,
+                    can_in_app,
+                    toast_activate_tx,
+                    wake_hwnd,
+                ) {
+                    let err_msg = format!("Toast notification unavailable: {err}");
+                    svc.logger.log(
+                        "WARNING",
+                        &err_msg,
+                        LogFields {
+                            outcome: Some("toast_error"),
+                            ..Default::default()
+                        },
+                    );
+                }
             }
         });
     }
@@ -394,6 +510,10 @@ pub fn run_tray(
             if msg.message != WM_APP_WAKE {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
+            }
+
+            while toast_rx.try_recv().is_ok() {
+                trigger_update_download(&service, &ui, wake_hwnd);
             }
 
             while let Ok(event) = tray_rx.try_recv() {
@@ -423,77 +543,7 @@ pub fn run_tray(
                 } else if id == &folder_item.id().0 {
                     open_path(&app_root);
                 } else if id == &update_item.id().0 {
-                    let maybe_info = {
-                        let mut state = ui.lock().unwrap_or_else(|e| e.into_inner());
-                        if state.update_downloading {
-                            None
-                        } else if let Some(info) = state.update.clone() {
-                            if info.velopack_update.is_some() {
-                                state.update_downloading = true;
-                                state.update_progress = Some(0);
-                                state.dirty = true;
-                            }
-                            Some(info)
-                        } else {
-                            None
-                        }
-                    };
-                    if let Some(info) = maybe_info {
-                        if let Some(vp_info) = info.velopack_update {
-                            let svc = Arc::clone(&service);
-                            let ui_clone = Arc::clone(&ui);
-                            let ui_progress = Arc::clone(&ui);
-                            let fallback_url = info.release_url.clone();
-                            let (prog_tx, prog_rx) = mpsc::channel::<i16>();
-                            thread::spawn(move || {
-                                let mut last_pct: i16 = -1;
-                                while let Ok(pct) = prog_rx.recv() {
-                                    let clamped = pct.clamp(0, 100);
-                                    if clamped != last_pct {
-                                        last_pct = clamped;
-                                        let mut state =
-                                            ui_progress.lock().unwrap_or_else(|e| e.into_inner());
-                                        state.update_progress = Some(clamped);
-                                        state.dirty = true;
-                                        drop(state);
-                                        wake_ui(wake_hwnd);
-                                    }
-                                }
-                            });
-                            thread::spawn(move || {
-                                svc.logger.log(
-                                    "INFO",
-                                    "Starting Velopack in-app update",
-                                    LogFields {
-                                        outcome: Some("update_applying"),
-                                        ..Default::default()
-                                    },
-                                );
-                                if let Err(err) = apply_velopack_update(&vp_info, Some(prog_tx)) {
-                                    let msg =
-                                        format!("Velopack update failed ({err}); opening browser");
-                                    svc.logger.log(
-                                        "WARNING",
-                                        &msg,
-                                        LogFields {
-                                            outcome: Some("update_failed"),
-                                            ..Default::default()
-                                        },
-                                    );
-                                    let mut state =
-                                        ui_clone.lock().unwrap_or_else(|e| e.into_inner());
-                                    state.update_downloading = false;
-                                    state.update_progress = None;
-                                    state.dirty = true;
-                                    drop(state);
-                                    wake_ui(wake_hwnd);
-                                    open_shell_target(&fallback_url);
-                                }
-                            });
-                        } else {
-                            open_shell_target(&info.release_url);
-                        }
-                    }
+                    trigger_update_download(&service, &ui, wake_hwnd);
                 } else if id == &check_update_now_item.id().0 {
                     let should_check = {
                         let mut state = ui.lock().unwrap_or_else(|e| e.into_inner());

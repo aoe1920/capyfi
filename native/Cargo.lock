@@ -182,7 +182,7 @@ dependencies = [
 
 [[package]]
 name = "capyfi"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "chrono",
  "png",
@@ -195,6 +195,7 @@ dependencies = [
  "ureq",
  "url",
  "velopack",
+ "windows",
  "windows-sys 0.59.0",
  "winresource",
 ]
