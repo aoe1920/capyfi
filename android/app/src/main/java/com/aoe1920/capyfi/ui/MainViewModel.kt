@@ -1,8 +1,10 @@
 package com.aoe1920.capyfi.ui
 
 import android.app.Application
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.aoe1920.capyfi.BuildConfig
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.File
 
 data class UpdateUiState(
     val update: UpdateInfo? = null,
@@ -169,15 +172,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val text = logStore.formatForClipboard(items)
-        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "CapyFi Logs")
-            putExtra(Intent.EXTRA_TEXT, text)
+        runCatching {
+            val logsDir = File(ctx.cacheDir, "logs").apply { mkdirs() }
+            val logFile = File(logsDir, "capyfi.log")
+            logFile.writeText(text, Charsets.UTF_8)
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", logFile)
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri("capyfi.log", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(sendIntent, "Chia sẻ nhật ký")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            ctx.startActivity(chooser)
+        }.onFailure {
+            _snackbar.tryEmit("Không thể mở chia sẻ")
         }
-        val chooser = Intent.createChooser(sendIntent, "Chia sẻ nhật ký")
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { ctx.startActivity(chooser) }
-            .onFailure { _snackbar.tryEmit("Không thể mở chia sẻ") }
     }
 
     fun clearLogs() {
