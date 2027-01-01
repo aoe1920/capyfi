@@ -39,6 +39,7 @@ class CapyFiTileService : TileService() {
             tile.state = Tile.STATE_ACTIVE
             tile.subtitle = when (snap.state) {
                 ConnectionState.CONNECTED -> "Đã kết nối"
+                ConnectionState.STANDBY -> "Đang chờ"
                 ConnectionState.RECONNECTING -> "Đang kết nối lại"
                 ConnectionState.CHECKING -> "Đang kiểm tra"
                 ConnectionState.ERROR -> "Lỗi kết nối"

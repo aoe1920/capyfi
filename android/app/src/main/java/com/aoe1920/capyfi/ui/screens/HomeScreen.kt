@@ -85,7 +85,7 @@ fun HomeScreen(
             ConnectionState.CONNECTED -> colors.primaryContainer
             ConnectionState.CHECKING, ConnectionState.RECONNECTING -> colors.primaryContainer
             ConnectionState.ERROR -> colors.errorContainer
-            ConnectionState.PAUSED, ConnectionState.DISCONNECTED -> colors.pausedContainer
+            ConnectionState.STANDBY, ConnectionState.PAUSED, ConnectionState.DISCONNECTED -> colors.pausedContainer
         },
         animationSpec = tween(300),
         label = "statusCardBg"
@@ -95,7 +95,7 @@ fun HomeScreen(
         targetValue = when (snapshot.state) {
             ConnectionState.CONNECTED, ConnectionState.CHECKING, ConnectionState.RECONNECTING -> colors.primary
             ConnectionState.ERROR -> colors.statusError
-            ConnectionState.PAUSED, ConnectionState.DISCONNECTED -> colors.textSecondary
+            ConnectionState.STANDBY, ConnectionState.PAUSED, ConnectionState.DISCONNECTED -> colors.textSecondary
         },
         animationSpec = tween(300),
         label = "statusCircle"
@@ -105,7 +105,7 @@ fun HomeScreen(
         targetValue = when (snapshot.state) {
             ConnectionState.CONNECTED, ConnectionState.CHECKING, ConnectionState.RECONNECTING -> colors.onPrimaryContainer
             ConnectionState.ERROR -> colors.statusError
-            ConnectionState.PAUSED, ConnectionState.DISCONNECTED -> colors.textPrimary
+            ConnectionState.STANDBY, ConnectionState.PAUSED, ConnectionState.DISCONNECTED -> colors.textPrimary
         },
         animationSpec = tween(300),
         label = "statusHeadline"
@@ -113,6 +113,7 @@ fun HomeScreen(
 
     val headline = when (snapshot.state) {
         ConnectionState.CONNECTED -> "Đã kết nối"
+        ConnectionState.STANDBY -> "Đang chờ"
         ConnectionState.CHECKING -> "Đang kiểm tra..."
         ConnectionState.RECONNECTING -> "Đang kết nối lại..."
         ConnectionState.PAUSED -> "Đã tạm dừng"
@@ -122,6 +123,7 @@ fun HomeScreen(
 
     val subtitle = when (snapshot.state) {
         ConnectionState.PAUSED -> "Tự kiểm tra đang tạm ngưng"
+        ConnectionState.STANDBY -> snapshot.activeSsid?.let { "$it · Ngoài hồ sơ" } ?: "Wi-Fi ngoài hồ sơ"
         else -> snapshot.activeSsid ?: "Đang chờ mạng Wi-Fi phù hợp"
     }
 

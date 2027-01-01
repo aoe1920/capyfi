@@ -120,29 +120,55 @@ impl CapyFiService {
         let probe_result = self.probe.check();
 
         if probe_result.online {
+            let active_ssid = (self.ssid_provider)();
+            let (outcome_status, log_message) = if let Some(ref ssid) = active_ssid {
+                if let Some(profile) = self.config.match_profile(ssid) {
+                    let enabled = {
+                        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                        state.enabled_profiles.contains(&profile.name)
+                    };
+                    if enabled {
+                        ("online", "Internet connectivity healthy")
+                    } else {
+                        ("profile_paused", "Connected SSID profile is paused")
+                    }
+                } else {
+                    (
+                        "unmanaged_ssid",
+                        "Connected SSID has no matching captive profile",
+                    )
+                }
+            } else {
+                ("online", "Internet connectivity healthy")
+            };
             let should_log = {
                 let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 state.rate_limiter.reset_all_failures();
-                let flag = self.should_log(state.last_outcome.as_deref(), "online", trigger_reason);
-                state.last_outcome = Some("online".to_string());
+                let flag = self.should_log(
+                    state.last_outcome.as_deref(),
+                    outcome_status,
+                    trigger_reason,
+                );
+                state.last_outcome = Some(outcome_status.to_string());
                 flag
             };
             if should_log {
                 self.logger.log(
                     "INFO",
-                    "Internet connectivity healthy",
+                    log_message,
                     LogFields {
+                        ssid: active_ssid.as_deref(),
                         trigger_reason: Some(trigger_reason),
                         http_status: probe_result.http_status,
                         recovery_latency_ms: Some(probe_result.latency_ms),
-                        outcome: Some("online"),
+                        outcome: Some(outcome_status),
                         ..Default::default()
                     },
                 );
             }
             return CycleOutcome {
-                status: "online".to_string(),
-                ssid: None,
+                status: outcome_status.to_string(),
+                ssid: active_ssid,
             };
         }
 

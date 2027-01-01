@@ -131,6 +131,7 @@ data class ParsedForm(
 
 enum class ConnectionState {
     CONNECTED,
+    STANDBY,
     CHECKING,
     RECONNECTING,
     PAUSED,

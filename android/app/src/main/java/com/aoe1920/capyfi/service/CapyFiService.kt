@@ -293,21 +293,31 @@ class CapyFiService : Service() {
         if (result.online) {
             val prevState = _snapshot.value.state
             rateLimiter.recordSuccess(matched?.id ?: "default")
+            val isManaged = matched != null
+            val nextState = if (isManaged) ConnectionState.CONNECTED else ConnectionState.STANDBY
             updateSnapshot(
                 ServiceSnapshot(
-                    state = ConnectionState.CONNECTED,
+                    state = nextState,
                     activeSsid = ssid ?: matched?.subtitle,
                     activeProfileId = matched?.id,
                     lastCheckedMs = now,
                     lastLatencyMs = result.latencyMs,
-                    lastDebugDetail = "HTTP ${result.httpStatus ?: 204} OK (${result.latencyMs} ms)"
+                    lastDebugDetail = if (isManaged) {
+                        "HTTP ${result.httpStatus ?: 204} OK (${result.latencyMs} ms)"
+                    } else {
+                        "Wi-Fi ngoài hồ sơ (HTTP ${result.httpStatus ?: 204})"
+                    }
                 )
             )
-            if (prevState != ConnectionState.CONNECTED || force) {
+            if (prevState != nextState || force) {
                 logStore.append(
-                    title = "Đã kết nối",
-                    detail = ssid ?: matched?.title ?: "Wi-Fi",
-                    category = LogCategory.CONNECTED,
+                    title = if (isManaged) "Đã kết nối" else "Đang chờ",
+                    detail = if (isManaged) {
+                        ssid ?: matched?.title ?: "Wi-Fi"
+                    } else {
+                        ssid?.let { "$it · Ngoài hồ sơ" } ?: "Wi-Fi ngoài hồ sơ"
+                    },
+                    category = if (isManaged) LogCategory.CONNECTED else LogCategory.SKIPPED,
                     latencyMs = result.latencyMs
                 )
             }
@@ -322,7 +332,7 @@ class CapyFiService : Service() {
         if (matched == null) {
             updateSnapshot(
                 _snapshot.value.copy(
-                    state = ConnectionState.DISCONNECTED,
+                    state = ConnectionState.STANDBY,
                     activeSsid = ssid,
                     activeProfileId = null,
                     lastCheckedMs = now,
@@ -332,8 +342,8 @@ class CapyFiService : Service() {
             )
             if (force) {
                 logStore.append(
-                    title = if (ssid.isNullOrBlank()) "Chưa xác định tên Wi-Fi" else "Không thuộc hồ sơ tự động",
-                    detail = ssid ?: "Hãy bật Vị trí để đọc tên Wi-Fi",
+                    title = if (ssid.isNullOrBlank()) "Chưa xác định tên Wi-Fi" else "Đang chờ",
+                    detail = if (ssid.isNullOrBlank()) "Hãy bật Vị trí để đọc tên Wi-Fi" else "$ssid · Ngoài hồ sơ",
                     category = LogCategory.SKIPPED
                 )
             }
@@ -462,6 +472,7 @@ class CapyFiService : Service() {
 
         val contentText = when (snap.state) {
             ConnectionState.CONNECTED -> "Đã kết nối · ${snap.activeSsid ?: "Wi-Fi"}"
+            ConnectionState.STANDBY -> "Đang chờ · ${snap.activeSsid ?: "Wi-Fi ngoài hồ sơ"}"
             ConnectionState.CHECKING -> "Đang kiểm tra kết nối..."
             ConnectionState.RECONNECTING -> "Đang tự kết nối lại..."
             ConnectionState.PAUSED -> "Đã tạm dừng"
