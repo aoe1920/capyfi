@@ -122,13 +122,14 @@ jobs:
 
           $notes = @"
           ### Downloads
-          - **``CapyFi-win-Setup.exe``** ($setupSize MB) — Recommended installer (auto-update)
-          - **``CapyFi-win-Portable.zip``** ($portableSize MB) — Portable
+          - **``CapyFi-win-Setup.exe``** ($setupSize MB) — Windows installer (auto-update)
+          - **``CapyFi-win-Portable.zip``** ($portableSize MB) — Windows portable
+          - **``CapyFi-android.apk``** — Android 8.0+ (signed APK)
 
           ### Changes
           $changelog
 
-          > If SmartScreen warns, click **More info → Run anyway**.
+          > If Windows SmartScreen warns, click **More info → Run anyway**.
           "@
 
           $notes | Set-Content -Path "dist\release_notes.md" -Encoding utf8

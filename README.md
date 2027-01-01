@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="assets/tray_connected.png" alt="CapyFi" width="84" />
+<img src="assets/tray_connected.png" alt="CapyFi" width="88" />
 
 # CapyFi
 
-Tự động đăng nhập lại Wi-Fi captive portal khi phiên kết nối hết hạn.
+Tự động đăng nhập lại Wi-Fi captive portal khi phiên kết nối hết hạn trên **Windows** và **Android**.
 
 <br />
 
@@ -12,7 +12,9 @@ Tự động đăng nhập lại Wi-Fi captive portal khi phiên kết nối h�
   <img src="https://img.shields.io/badge/Download_for_Windows-16A34A?style=for-the-badge&logo=windows11&logoColor=white" alt="Download for Windows" height="40" />
 </a>
 &nbsp;
-<img src="https://img.shields.io/badge/Android-Coming_Soon-52525B?style=for-the-badge&logo=android&logoColor=white" alt="Android Coming Soon" height="40" />
+<a href="https://github.com/aoe1920/capyfi/releases/latest/download/CapyFi-android.apk">
+  <img src="https://img.shields.io/badge/Download_for_Android-1B6E3A?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" height="40" />
+</a>
 
 <br />
 <br />
@@ -26,23 +28,33 @@ Tự động đăng nhập lại Wi-Fi captive portal khi phiên kết nối h�
 
 ## Tính năng chính
 
-- **Tự động kết nối lại:** Phát hiện hết phiên và tự đăng nhập lại cho **HCMUS Wi-Fi** và **KTX Awing**, không cần mở trình duyệt.
-- **Chạy nền gọn nhẹ:** Hoạt động êm ái trong khay hệ thống, tốn rất ít tài nguyên.
-- **Tự động cập nhật:** Tải và cài đặt phiên bản mới ngay trong ứng dụng.
+- **Tự động kết nối lại:** Phát hiện hết phiên và tự đăng nhập lại cho **HCMUS Wi-Fi** và **KTX Wi-Fi**, không cần mở trình duyệt.
+- **Chạy nền gọn nhẹ:** Ứng dụng native tối ưu pin và tài nguyên trên cả Windows (khay hệ thống) lẫn Android (Quick Settings Tile, giao diện Sáng/Tối).
+- **Cập nhật trong ứng dụng:** Tự kiểm tra, tải và cài đặt phiên bản mới trực tiếp từ GitHub Releases.
 
-## Nền tảng
+## Tải xuống
 
-| Nền tảng | Trạng thái | Tải xuống |
+| Nền tảng | Yêu cầu | Tệp cài đặt |
 | :--- | :--- | :--- |
-| **Windows 11** | Đã phát hành | [CapyFi-win-Setup.exe](https://github.com/aoe1920/capyfi/releases/latest/download/CapyFi-win-Setup.exe) · [Tất cả bản phát hành](https://github.com/aoe1920/capyfi/releases/latest) |
-| **Android** | Sắp ra mắt | — |
+| **Windows** | Windows 10/11 (x64) | [CapyFi-win-Setup.exe](https://github.com/aoe1920/capyfi/releases/latest/download/CapyFi-win-Setup.exe) · [Portable](https://github.com/aoe1920/capyfi/releases/latest/download/CapyFi-win-Portable.zip) |
+| **Android** | Android 8.0+ | [CapyFi-android.apk](https://github.com/aoe1920/capyfi/releases/latest/download/CapyFi-android.apk) |
 
-## Bắt đầu nhanh (Windows)
+## Bắt đầu nhanh
 
+### Windows
 1. Tải và chạy **`CapyFi-win-Setup.exe`**.
 2. Nếu Windows SmartScreen cảnh báo, chọn **More info → Run anyway**.
-3. Nhấp trái vào icon khay hệ thống để tạm dừng/tiếp tục; nhấp phải để mở tùy chọn và cập nhật.
+3. Nhấp trái vào icon khay hệ thống để tạm dừng hoặc tiếp tục; nhấp phải để mở tùy chọn và kiểm tra cập nhật.
+
+### Android
+1. Tải và cài đặt **`CapyFi-android.apk`** (cấp quyền cài đặt từ nguồn này khi được hỏi).
+2. Mở app và cấp 3 quyền chạy nền (**Vị trí**, **Thông báo**, **Không tối ưu pin**).
+3. Có thể thêm ô **CapyFi** vào Quick Settings để tạm dừng hoặc tiếp tục nhanh với 1 chạm.
+
+## Quyền riêng tư
+
+CapyFi không thu thập dữ liệu cá nhân, không chứa quảng cáo và chỉ kết nối đến GitHub Releases khi kiểm tra cập nhật.
 
 ## Giấy phép
 
-[MIT](LICENSE)
+Phát hành theo giấy phép [MIT](LICENSE).
