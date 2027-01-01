@@ -8,13 +8,9 @@ Tự động đăng nhập lại Wi-Fi captive portal khi phiên kết nối h�
 
 <br />
 
-<a href="https://github.com/aoe1920/capyfi/releases/latest/download/CapyFi-win-Setup.exe">
-  <img src="https://img.shields.io/badge/Download_for_Windows-16A34A?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0wIDMuNDQ5TDkuNzUgMi4xdjkuNDUxSDBtMTAuOTQ5LTkuNjAyTDI0IDB2MTEuNEgxMC45NDlNMCAxMi42aDkuNzV2OS40NTFMMCAyMC42OTlNMTAuOTQ5IDEyLjZIMjRWMjRsLTEyLjktMS44MDEiLz48L3N2Zz4%3D" alt="Download for Windows" height="40" />
-</a>
+<a href="https://github.com/aoe1920/capyfi/releases/latest/download/CapyFi-win-Setup.exe"><img src="https://img.shields.io/badge/Download_for_Windows-16A34A?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0wIDMuNDQ5TDkuNzUgMi4xdjkuNDUxSDBtMTAuOTQ5LTkuNjAyTDI0IDB2MTEuNEgxMC45NDlNMCAxMi42aDkuNzV2OS40NTFMMCAyMC42OTlNMTAuOTQ5IDEyLjZIMjRWMjRsLTEyLjktMS44MDEiLz48L3N2Zz4%3D" alt="Download for Windows" height="40" /></a>
 &nbsp;
-<a href="https://github.com/aoe1920/capyfi/releases/latest/download/CapyFi-android.apk">
-  <img src="https://img.shields.io/badge/Download_for_Android-1B6E3A?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" height="40" />
-</a>
+<a href="https://github.com/aoe1920/capyfi/releases/latest/download/CapyFi-android.apk"><img src="https://img.shields.io/badge/Download_for_Android-1B6E3A?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" height="40" /></a>
 
 <br />
 <br />
