@@ -130,7 +130,7 @@ fun SettingsScreen(
             )
         }
 
-        SettingsSection(title = "Quyền chạy nền") {
+        SettingsSection(title = "Quyền") {
             SettingsActionRow(
                 icon = Icons.Rounded.Bolt,
                 title = "Tự khởi chạy",
