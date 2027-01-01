@@ -32,8 +32,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -51,13 +51,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aoe1920.capyfi.R
 import com.aoe1920.capyfi.core.ConnectionState
-import com.aoe1920.capyfi.core.LogEntry
 import com.aoe1920.capyfi.core.ProfileConfig
 import com.aoe1920.capyfi.core.ServiceSnapshot
 import com.aoe1920.capyfi.ui.components.ElasticSlimeSwitch
@@ -70,7 +68,6 @@ import java.util.Locale
 fun HomeScreen(
     snapshot: ServiceSnapshot,
     profiles: List<ProfileConfig>,
-    latestLog: LogEntry?,
     onTogglePause: () -> Unit,
     onCheckNow: () -> Unit,
     onToggleProfile: (String, Boolean) -> Unit,
@@ -352,12 +349,6 @@ fun HomeScreen(
             }
         }
 
-        val latestSummary = latestLog?.let { entry ->
-            val time = formatTime(entry.timestampMs)
-            val latency = entry.latencyMs?.let { " · $it ms" }.orEmpty()
-            "Gần nhất: $time$latency"
-        } ?: "Chưa có bản ghi"
-
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = colors.card,
@@ -373,26 +364,19 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
+                        imageVector = Icons.Rounded.History,
                         contentDescription = null,
                         tint = colors.textSecondary,
                         modifier = Modifier.size(24.dp)
                     )
                     Spacer(Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Nhật ký",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.textPrimary
-                        )
-                        Text(
-                            text = latestSummary,
-                            fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = colors.textSecondary
-                        )
-                    }
+                    Text(
+                        text = "Nhật ký",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
                     Icon(
                         imageVector = Icons.Rounded.ChevronRight,
                         contentDescription = null,

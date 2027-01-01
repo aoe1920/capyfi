@@ -116,7 +116,6 @@ class MainActivity : ComponentActivity() {
                             HomeScreen(
                                 snapshot = snapshot,
                                 profiles = profiles,
-                                latestLog = logs.firstOrNull(),
                                 onTogglePause = viewModel::togglePause,
                                 onCheckNow = viewModel::checkNow,
                                 onToggleProfile = viewModel::toggleProfile,
