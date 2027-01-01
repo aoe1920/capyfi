@@ -45,6 +45,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import okhttp3.Dns
+import java.net.InetAddress
 
 class CapyFiService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -262,7 +263,11 @@ class CapyFiService : Service() {
         }
         var matched = DefaultConfig.matchProfile(ssid, profiles)
         val socketFactory = currentNetwork.socketFactory
-        val networkDns = Dns { hostname -> currentNetwork.getAllByName(hostname).toList() }
+        val networkDns = object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> {
+                return currentNetwork.getAllByName(hostname).toList()
+            }
+        }
 
         if (force) {
             updateSnapshot(
