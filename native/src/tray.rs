@@ -284,8 +284,9 @@ pub fn run_tray(
         &folder_item,
         &PredefinedMenuItem::separator(),
         &autostart_item,
-        &check_update_now_item,
         &update_toggle_item,
+        &PredefinedMenuItem::separator(),
+        &check_update_now_item,
         &PredefinedMenuItem::separator(),
         &footer_item,
     ]);
