@@ -125,7 +125,7 @@ fun UpdateBottomSheet(
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "CapyFi ${update.version}",
+                        text = "CapyFi v${update.version}",
                         fontSize = 13.sp,
                         fontFamily = FontFamily.Monospace,
                         color = colors.textSecondary
