@@ -121,23 +121,14 @@ jobs:
           $portableSize = [math]::Round((Get-Item "dist\velopack\CapyFi-win-Portable.zip").Length / 1MB, 2)
 
           $notes = @"
-          ## CapyFi $tag (Windows 11)
-
           ### Downloads
-          | File | Size | Description |
-          | --- | --- | --- |
-          | ``CapyFi-win-Setup.exe`` | $setupSize MB | Recommended — 1-click installer with auto-update |
-          | ``CapyFi-win-Portable.zip`` | $portableSize MB | Portable version (no install required) |
+          - **``CapyFi-win-Setup.exe``** ($setupSize MB) — Recommended installer (auto-update)
+          - **``CapyFi-win-Portable.zip``** ($portableSize MB) — Portable
 
-          ### Quick Start
-          1. Download and run ``CapyFi-win-Setup.exe``.
-          2. CapyFi launches automatically and stays ready in the Windows 11 system tray.
-          3. Left-click to pause/resume; right-click for reconnect, Wi-Fi profiles, autostart, and updates.
-
-          ### What's Changed
+          ### Changes
           $changelog
 
-          > **Note:** If Windows SmartScreen warns because the app is unsigned, click **More info → Run anyway**.
+          > If SmartScreen warns, click **More info → Run anyway**.
           "@
 
           $notes | Set-Content -Path "dist\release_notes.md" -Encoding utf8
