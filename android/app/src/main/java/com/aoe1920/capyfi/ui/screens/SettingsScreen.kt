@@ -113,7 +113,7 @@ fun SettingsScreen(
             )
         }
 
-        SettingsSection(title = "Chung") {
+        SettingsSection {
             SettingsToggleRow(
                 icon = Icons.Rounded.Autorenew,
                 title = "Tự động kiểm tra cập nhật",
@@ -130,7 +130,7 @@ fun SettingsScreen(
             )
         }
 
-        SettingsSection(title = "Quyền") {
+        SettingsSection {
             SettingsActionRow(
                 icon = Icons.Rounded.RocketLaunch,
                 title = "Tự khởi chạy",
@@ -161,7 +161,7 @@ fun SettingsScreen(
             )
         }
 
-        SettingsSection(title = "Khác") {
+        SettingsSection {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -303,25 +303,15 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsSection(
-    title: String,
     content: @Composable () -> Unit
 ) {
     val colors = CapyFiTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = title,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.primary,
-            modifier = Modifier.padding(horizontal = 8.dp)
-        )
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = colors.card,
-            shape = RoundedCornerShape(24.dp)
-        ) {
-            Column { content() }
-        }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = colors.card,
+        shape = RoundedCornerShape(24.dp)
+    ) {
+        Column { content() }
     }
 }
 
