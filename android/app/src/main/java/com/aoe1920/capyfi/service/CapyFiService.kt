@@ -493,11 +493,18 @@ class CapyFiService : Service() {
                 dns = authDns
             )
             val authResult = authenticator.authenticate(matched, result.redirectUrl)
-            var afterAuth = probe.check()
+            val postAuthProbe = ConnectivityProbe(
+                client = NetworkClientFactory.createProbeClient(
+                    socketFactory = socketFactory,
+                    dns = authDns
+                ),
+                userAgent = "CapyFi-Android/${BuildConfig.VERSION_NAME}"
+            )
+            var afterAuth = postAuthProbe.check()
             if (authResult.success && !afterAuth.online) {
-                repeat(2) {
-                    runCatching { Thread.sleep(1000L) }
-                    afterAuth = probe.check()
+                repeat(4) {
+                    runCatching { Thread.sleep(1200L) }
+                    afterAuth = postAuthProbe.check()
                     if (afterAuth.online) return@repeat
                 }
             }
@@ -552,7 +559,7 @@ class CapyFiService : Service() {
                     transientRetryUntilMs = 0L
                     val waitSec = rateLimiter.recordFailure(matched.id, matched.cooldownSeconds).toInt()
                     val failureReason = if (authResult.success) {
-                        "Đã gửi đăng nhập nhưng chưa có Internet (HTTP ${afterAuth.httpStatus ?: "-"})"
+                        "Đã gửi đăng nhập nhưng chưa có Internet (HTTP ${afterAuth.httpStatus ?: "-"} · ${authResult.detail})"
                     } else {
                         authResult.detail
                     }

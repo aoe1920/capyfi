@@ -50,8 +50,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -389,7 +391,7 @@ fun PermissionsBottomSheet(
             )
             PermissionSheetRow(
                 icon = Icons.Rounded.BatterySaver,
-                title = "Không tối ưu pin",
+                title = "Sử dụng pin",
                 subtitle = "Tránh bị hệ thống tự tắt khi khóa màn hình",
                 granted = status.batteryUnrestricted,
                 onClick = onRequestBattery
@@ -509,6 +511,13 @@ fun MitLicenseBottomSheet(onDismiss: () -> Unit) {
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val justifiedStyle = TextStyle(
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
+                    textAlign = TextAlign.Justify,
+                    lineBreak = LineBreak.Paragraph,
+                    color = colors.textSecondary
+                )
                 Text(
                     text = "Bản quyền © 2027 aoe1920",
                     fontSize = 13.sp,
@@ -519,26 +528,17 @@ fun MitLicenseBottomSheet(onDismiss: () -> Unit) {
                 )
                 Text(
                     text = "Cấp phép miễn phí cho bất kỳ ai nhận được bản sao phần mềm và tài liệu đi kèm quyền sử dụng, sao chép, chỉnh sửa, hợp nhất, xuất bản, phân phối, cấp phép lại và/hoặc bán phần mềm không giới hạn.",
-                    fontSize = 13.sp,
-                    lineHeight = 20.sp,
-                    textAlign = TextAlign.Justify,
-                    color = colors.textSecondary,
+                    style = justifiedStyle,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
                     text = "Thông báo bản quyền và giấy phép này phải được giữ nguyên trong mọi bản sao hoặc phần quan trọng của phần mềm.",
-                    fontSize = 13.sp,
-                    lineHeight = 20.sp,
-                    textAlign = TextAlign.Justify,
-                    color = colors.textSecondary,
+                    style = justifiedStyle,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
                     text = "Phần mềm được cung cấp \"nguyên trạng\", không kèm bất kỳ bảo đảm nào. Tác giả không chịu trách nhiệm đối với mọi khiếu nại, thiệt hại hoặc nghĩa vụ phát sinh từ việc sử dụng phần mềm.",
-                    fontSize = 13.sp,
-                    lineHeight = 20.sp,
-                    textAlign = TextAlign.Justify,
-                    color = colors.textSecondary,
+                    style = justifiedStyle,
                     modifier = Modifier.fillMaxWidth()
                 )
             }

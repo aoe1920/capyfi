@@ -2,7 +2,6 @@ package com.aoe1920.capyfi.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -147,7 +146,7 @@ fun ElasticGliderTabs(
         val segmentWidth = maxWidth / count
         val gliderOffset by animateDpAsState(
             targetValue = segmentWidth * selectedIndex,
-            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+            animationSpec = spring(dampingRatio = 0.85f, stiffness = 750f),
             label = "gliderOffset"
         )
 
@@ -165,7 +164,7 @@ fun ElasticGliderTabs(
                 val active = index == selectedIndex
                 val textColor by animateColorAsState(
                     targetValue = if (active) colors.onPrimaryContainer else colors.textSecondary,
-                    animationSpec = tween(180),
+                    animationSpec = tween(100),
                     label = "gliderText"
                 )
                 Box(

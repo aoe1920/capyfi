@@ -24,16 +24,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.BatterySaver
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -115,7 +115,7 @@ fun SettingsScreen(
 
         SettingsSection(title = "Chung") {
             SettingsToggleRow(
-                icon = Icons.Rounded.CloudDownload,
+                icon = Icons.Rounded.Autorenew,
                 title = "Tự động kiểm tra cập nhật",
                 subtitle = "Thông báo khi có phiên bản mới",
                 checked = autoCheckUpdates,
@@ -123,7 +123,7 @@ fun SettingsScreen(
             )
             HorizontalDivider(color = colors.divider, thickness = 1.dp)
             SettingsActionRow(
-                icon = Icons.Rounded.SystemUpdate,
+                icon = Icons.Rounded.Download,
                 title = "Kiểm tra cập nhật",
                 subtitle = "Phiên bản hiện tại: $appVersion",
                 onClick = onCheckUpdatesNow
@@ -132,7 +132,7 @@ fun SettingsScreen(
 
         SettingsSection(title = "Quyền") {
             SettingsActionRow(
-                icon = Icons.Rounded.Bolt,
+                icon = Icons.Rounded.RocketLaunch,
                 title = "Tự khởi chạy",
                 subtitle = "Mở cài đặt hệ thống",
                 onClick = onOpenAutostart,
@@ -141,7 +141,7 @@ fun SettingsScreen(
             HorizontalDivider(color = colors.divider, thickness = 1.dp)
             PermissionStatusRow(
                 icon = Icons.Rounded.BatterySaver,
-                title = "Không tối ưu pin",
+                title = "Sử dụng pin",
                 granted = permissions.batteryUnrestricted,
                 onClick = onRequestBattery
             )
