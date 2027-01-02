@@ -21,8 +21,8 @@ android {
         applicationId = "com.aoe1920.capyfi"
         minSdk = 26
         targetSdk = 35
-        versionCode = (System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 10)
-        versionName = System.getenv("ANDROID_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "2.0.3"
+        versionCode = (System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 11)
+        versionName = System.getenv("ANDROID_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "2.0.4"
         vectorDrawables {
             useSupportLibrary = true
         }

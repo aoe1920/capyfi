@@ -22,7 +22,7 @@
 
 | Nền tảng | Yêu cầu | Tệp cài đặt |
 | :--- | :--- | :--- |
-| **Windows** | Windows 10/11 (x64) | [CapyFi-win-Setup.exe](https://github.com/aoe1920/capyfi/releases/latest/download/CapyFi-win-Setup.exe) · [Portable](https://github.com/aoe1920/capyfi/releases/latest/download/CapyFi-win-Portable.zip) |
+| **Windows** | Windows 10/11 (x64) | [CapyFi-win-Setup.exe](https://github.com/aoe1920/capyfi/releases/latest/download/CapyFi-win-Setup.exe) |
 | **Android** | Android 8.0+ | [CapyFi-android.apk](https://github.com/aoe1920/capyfi/releases/latest/download/CapyFi-android.apk) |
 
 ## Bắt đầu nhanh

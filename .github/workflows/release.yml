@@ -101,6 +101,7 @@ jobs:
             --runtime "win-x64" `
             --icon "assets\capyfi.ico" `
             --outputDir $out
+          Get-ChildItem -Path $out -Filter "*Portable*.zip" | Remove-Item -Force
 
       - name: Generate release notes
         shell: pwsh
@@ -124,7 +125,7 @@ jobs:
           ### Changes
           $changelog
 
-          > Windows: ``CapyFi-win-Setup.exe`` · ``CapyFi-win-Portable.zip``  
+          > Windows: ``CapyFi-win-Setup.exe``  
           > Android: ``CapyFi-android.apk``
           "@
 

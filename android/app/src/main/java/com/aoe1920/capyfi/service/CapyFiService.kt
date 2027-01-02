@@ -504,7 +504,7 @@ class CapyFiService : Service() {
                 socketFactory = socketFactory,
                 dns = authDns
             )
-            val authResult = authenticator.authenticate(matched, result.redirectUrl)
+            var authResult = authenticator.authenticate(matched, result.redirectUrl)
             val postAuthProbe = ConnectivityProbe(
                 client = NetworkClientFactory.createProbeClient(
                     socketFactory = socketFactory,
@@ -520,9 +520,30 @@ class CapyFiService : Service() {
                     if (afterAuth.online) return@repeat
                 }
             }
+            var usedWebViewFallback = false
+            if (!afterAuth.online && (result.captiveDetected || authResult.httpStatus != null)) {
+                val fallbackUrl = result.redirectUrl?.takeIf { it.isNotBlank() } ?: matched.portalUrl
+                val webResult = HeadlessWebViewAuth.tryAuthenticate(this, fallbackUrl)
+                if (webResult.attempted) {
+                    usedWebViewFallback = true
+                    var webProbe = postAuthProbe.check()
+                    if (!webProbe.online && webResult.submitted) {
+                        repeat(3) {
+                            runCatching { Thread.sleep(1200L) }
+                            webProbe = postAuthProbe.check()
+                            if (webProbe.online) return@repeat
+                        }
+                    }
+                    afterAuth = webProbe
+                    authResult = authResult.copy(
+                        success = authResult.success || webProbe.online,
+                        detail = "${authResult.detail} | ${webResult.detail}"
+                    )
+                }
+            }
             val finishTime = System.currentTimeMillis()
 
-            if (authResult.success && afterAuth.online) {
+            if (afterAuth.online) {
                 transientRetryUntilMs = 0L
                 lastPortalUrl = null
                 rateLimiter.recordSuccess(matched.id)
@@ -539,7 +560,11 @@ class CapyFiService : Service() {
                 )
                 logStore.append(
                     title = "Tự kết nối lại thành công",
-                    detail = ssid ?: matched.title,
+                    detail = if (usedWebViewFallback) {
+                        "${ssid ?: matched.title} · WebView"
+                    } else {
+                        ssid ?: matched.title
+                    },
                     category = LogCategory.CONNECTED,
                     latencyMs = afterAuth.latencyMs
                 )
