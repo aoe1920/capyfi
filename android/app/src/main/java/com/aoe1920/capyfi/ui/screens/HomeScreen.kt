@@ -79,6 +79,7 @@ fun HomeScreen(
     val colors = CapyFiTheme.colors
     val isPaused = snapshot.state == ConnectionState.PAUSED
     val isStandby = snapshot.state == ConnectionState.STANDBY
+    val isControlsDisabled = isStandby || (isPaused && snapshot.activeProfileId == null)
     val isBusy = snapshot.state == ConnectionState.CHECKING || snapshot.state == ConnectionState.RECONNECTING
     val isError = snapshot.state == ConnectionState.ERROR
 
@@ -238,10 +239,10 @@ fun HomeScreen(
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
-                    .alpha(if (isStandby) 0.45f else 1f)
+                    .alpha(if (isControlsDisabled) 0.45f else 1f)
                     .clip(CircleShape)
                     .background(colors.secondaryButton)
-                    .clickable(enabled = !isStandby, onClick = onTogglePause),
+                    .clickable(enabled = !isControlsDisabled, onClick = onTogglePause),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
@@ -267,10 +268,10 @@ fun HomeScreen(
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
-                    .alpha(if (isStandby || isBusy) 0.45f else 1f)
+                    .alpha(if (isControlsDisabled || isBusy) 0.45f else 1f)
                     .clip(CircleShape)
                     .background(colors.primary)
-                    .clickable(enabled = !isBusy && !isStandby, onClick = onCheckNow),
+                    .clickable(enabled = !isBusy && !isControlsDisabled, onClick = onCheckNow),
                 contentAlignment = Alignment.Center
             ) {
                 Row(

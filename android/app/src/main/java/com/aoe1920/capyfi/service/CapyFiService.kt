@@ -273,7 +273,19 @@ class CapyFiService : Service() {
 
     private fun runCheckCycleLocked(force: Boolean) {
         if (prefs.paused) {
-            updateSnapshot(_snapshot.value.copy(state = ConnectionState.PAUSED))
+            val currentNet = wifiNetwork ?: WifiHelper.findWifiNetwork(this)
+            val ssid = currentNet?.let { WifiHelper.getCurrentSsid(this, it) ?: cachedSsid }
+            val profiles = DefaultConfig.PROFILES.map {
+                it.copy(enabled = prefs.isProfileEnabled(it.id))
+            }
+            val matched = DefaultConfig.matchProfile(ssid, profiles)
+            updateSnapshot(
+                _snapshot.value.copy(
+                    state = ConnectionState.PAUSED,
+                    activeSsid = ssid,
+                    activeProfileId = matched?.id
+                )
+            )
             refreshNotification()
             return
         }

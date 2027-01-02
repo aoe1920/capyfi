@@ -116,6 +116,7 @@ fn trigger_cycle(
             String::new()
         };
         let changed = state.status != outcome.status || state.ssid != next_ssid;
+        state.ssid_managed = !matches!(outcome.status.as_str(), "unmanaged_ssid" | "no_wifi");
         state.status = outcome.status;
         state.ssid = next_ssid;
         state.last_checked = now;
@@ -344,6 +345,21 @@ fn spawn_poll_worker(
             let paused = ui.lock().unwrap_or_else(|e| e.into_inner()).paused;
             if !paused {
                 trigger_cycle(Arc::clone(&service), Arc::clone(&ui), reason, wake_hwnd);
+            } else if reason == "wlan_event" {
+                let ssid = service.resolve_ssid(true);
+                let managed = ssid
+                    .as_deref()
+                    .and_then(|s| service.config.match_profile(s))
+                    .is_some();
+                let mut state = ui.lock().unwrap_or_else(|e| e.into_inner());
+                let next_ssid = ssid.unwrap_or_default();
+                if state.ssid != next_ssid || state.ssid_managed != managed {
+                    state.ssid = next_ssid;
+                    state.ssid_managed = managed;
+                    state.dirty = true;
+                    drop(state);
+                    wake_ui(wake_hwnd);
+                }
             }
             reason = match wlan_rx.recv_timeout(Duration::from_secs(poll_interval)) {
                 Ok(()) => {

@@ -90,6 +90,7 @@ impl TrayIcons {
 pub struct UiState {
     pub status: String,
     pub ssid: String,
+    pub ssid_managed: bool,
     pub last_checked: String,
     pub paused: bool,
     pub check_updates: bool,
@@ -105,6 +106,7 @@ impl UiState {
         Self {
             status: "idle".to_string(),
             ssid: String::new(),
+            ssid_managed: true,
             last_checked: String::new(),
             paused: false,
             check_updates: initial_check_updates,
@@ -231,7 +233,7 @@ impl TrayMenu {
 
     pub fn apply_snapshot(&mut self, snap: &UiState) {
         self.status_item.set_text(snap.status_menu_text());
-        let is_standby = snap.status == "unmanaged_ssid";
+        let is_standby = snap.status == "unmanaged_ssid" || (snap.paused && !snap.ssid_managed);
         self.reconnect_item.set_enabled(!is_standby);
         self.pause_item.set_enabled(!is_standby);
         self.pause_item.set_text(if snap.paused {

@@ -119,7 +119,7 @@ impl CapyFiService {
             || matches!(trigger_reason, "cli_once" | "tray_manual" | "tray_resume")
     }
 
-    fn resolve_ssid(&self, force_refresh: bool) -> Option<String> {
+    pub fn resolve_ssid(&self, force_refresh: bool) -> Option<String> {
         if !force_refresh {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if !state.ssid_dirty {
