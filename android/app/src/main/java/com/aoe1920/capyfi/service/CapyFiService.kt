@@ -47,6 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import okhttp3.Dns
 import java.net.InetAddress
+import java.util.concurrent.ConcurrentHashMap
 
 class CapyFiService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -66,6 +67,11 @@ class CapyFiService : Service() {
     private var transientRetryUntilMs = 0L
     private var lastTransientLogMs = 0L
     private var lastPortalUrl: String? = null
+    private val dnsCache = ConcurrentHashMap<String, List<InetAddress>>().apply {
+        runCatching {
+            put("v1.awingconnect.vn", listOf(InetAddress.getByName("1.52.48.205")))
+        }
+    }
 
     private val networkCallback = buildNetworkCallback()
 
@@ -309,22 +315,49 @@ class CapyFiService : Service() {
         }
         val authDns = object : Dns {
             override fun lookup(hostname: String): List<InetAddress> {
+                val key = hostname.lowercase()
                 runCatching {
                     val addrs = currentNetwork.getAllByName(hostname)
-                    if (addrs.isNotEmpty()) return addrs.toList()
+                    if (addrs.isNotEmpty()) {
+                        val list = addrs.toList()
+                        dnsCache[key] = list
+                        return list
+                    }
                 }
                 runCatching { Thread.sleep(250L) }
                 runCatching {
                     val addrs = currentNetwork.getAllByName(hostname)
-                    if (addrs.isNotEmpty()) return addrs.toList()
+                    if (addrs.isNotEmpty()) {
+                        val list = addrs.toList()
+                        dnsCache[key] = list
+                        return list
+                    }
                 }
                 findFallbackDnsNetworks(currentNetwork).forEach { fallbackNet ->
                     runCatching {
                         val addrs = fallbackNet.getAllByName(hostname)
-                        if (addrs.isNotEmpty()) return addrs.toList()
+                        if (addrs.isNotEmpty()) {
+                            val list = addrs.toList()
+                            dnsCache[key] = list
+                            return list
+                        }
                     }
                 }
-                return Dns.SYSTEM.lookup(hostname)
+                val previousBound = connectivityManager.boundNetworkForProcess
+                runCatching { connectivityManager.bindProcessToNetwork(null) }
+                try {
+                    runCatching {
+                        val addrs = Dns.SYSTEM.lookup(hostname)
+                        if (addrs.isNotEmpty()) {
+                            dnsCache[key] = addrs
+                            return addrs
+                        }
+                    }
+                } finally {
+                    runCatching { connectivityManager.bindProcessToNetwork(previousBound) }
+                }
+                dnsCache[key]?.takeIf { it.isNotEmpty() }?.let { return it }
+                throw java.net.UnknownHostException("Unable to resolve host \"$hostname\"")
             }
         }
 
