@@ -94,27 +94,19 @@ object WifiHelper {
     }
 
     fun openAutostartSettings(context: Context) {
-        val manufacturer = Build.MANUFACTURER.lowercase()
         val pkg = context.packageName
         val appInfoIntent = Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.parse("package:$pkg")
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-        if (manufacturer.contains("xiaomi") || manufacturer.contains("redmi") || manufacturer.contains("poco")) {
-            val miuiAppPerms = Intent("miui.intent.action.APP_PERM_EDITOR").apply {
-                setClassName(
-                    "com.miui.securitycenter",
-                    "com.miui.permcenter.permissions.PermissionsEditorActivity"
-                )
-                putExtra("extra_pkgname", pkg)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (tryStart(context, miuiAppPerms)) return
-            if (tryStart(context, appInfoIntent)) return
-        }
-
         val candidates = listOf(
+            Intent().setComponent(
+                ComponentName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity"
+                )
+            ),
             Intent().setComponent(
                 ComponentName(
                     "com.coloros.safecenter",

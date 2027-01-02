@@ -197,83 +197,91 @@ fun LogsScreen(
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    item {
+                    item(key = "header_today") {
                         Text(
                             text = "Hôm nay",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.primary,
-                            modifier = Modifier.padding(horizontal = 8.dp)
+                            modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
                         )
                     }
-                    item {
+                    itemsIndexed(
+                        items = tabEntries,
+                        key = { _, entry -> entry.id }
+                    ) { index, entry ->
+                        val isFirst = index == 0
+                        val isLast = index == tabEntries.lastIndex
+                        val cardShape = when {
+                            isFirst && isLast -> RoundedCornerShape(24.dp)
+                            isFirst -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                            isLast -> RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
+                            else -> RoundedCornerShape(0.dp)
+                        }
+                        val dotColor = when (entry.category) {
+                            LogCategory.CONNECTED -> colors.statusConnected
+                            LogCategory.SKIPPED -> colors.statusSkipped
+                            LogCategory.ERROR -> colors.statusError
+                        }
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             color = colors.card,
-                            shape = RoundedCornerShape(24.dp)
+                            shape = cardShape
                         ) {
                             Column {
-                                tabEntries.forEachIndexed { index, entry ->
-                                    val dotColor = when (entry.category) {
-                                        LogCategory.CONNECTED -> colors.statusConnected
-                                        LogCategory.SKIPPED -> colors.statusSkipped
-                                        LogCategory.ERROR -> colors.statusError
-                                    }
-                                    Row(
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 20.dp, vertical = 14.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(8.dp)
-                                                .clip(CircleShape)
-                                                .background(dotColor)
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor)
+                                    )
+                                    Spacer(Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = entry.title,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.textPrimary
                                         )
-                                        Spacer(Modifier.width(14.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = entry.detail,
+                                            fontSize = 12.sp,
+                                            color = colors.textSecondary
+                                        )
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = formatLogTime(entry.timestampMs),
+                                            fontSize = 12.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = colors.textSecondary
+                                        )
+                                        entry.latencyMs?.let { latency ->
                                             Text(
-                                                text = entry.title,
-                                                fontSize = 15.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = colors.textPrimary
-                                            )
-                                            Text(
-                                                text = entry.detail,
-                                                fontSize = 12.sp,
-                                                color = colors.textSecondary
-                                            )
-                                        }
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(horizontalAlignment = Alignment.End) {
-                                            Text(
-                                                text = formatLogTime(entry.timestampMs),
+                                                text = "$latency ms",
                                                 fontSize = 12.sp,
                                                 fontFamily = FontFamily.Monospace,
                                                 color = colors.textSecondary
                                             )
-                                            entry.latencyMs?.let { latency ->
-                                                Text(
-                                                    text = "$latency ms",
-                                                    fontSize = 12.sp,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    color = colors.textSecondary
-                                                )
-                                            }
                                         }
                                     }
-                                    if (index < tabEntries.lastIndex) {
-                                        HorizontalDivider(color = colors.divider, thickness = 1.dp)
-                                    }
+                                }
+                                if (!isLast) {
+                                    HorizontalDivider(color = colors.divider, thickness = 1.dp)
                                 }
                             }
                         }
                     }
-                    item {
+                    item(key = "footer_spacer") {
                         Spacer(Modifier.height(24.dp))
                     }
                 }
