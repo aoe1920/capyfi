@@ -94,13 +94,27 @@ object WifiHelper {
     }
 
     fun openAutostartSettings(context: Context) {
-        val candidates = listOf(
-            Intent().setComponent(
-                ComponentName(
+        val manufacturer = Build.MANUFACTURER.lowercase()
+        val pkg = context.packageName
+        val appInfoIntent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:$pkg")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        if (manufacturer.contains("xiaomi") || manufacturer.contains("redmi") || manufacturer.contains("poco")) {
+            val miuiAppPerms = Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                setClassName(
                     "com.miui.securitycenter",
-                    "com.miui.permcenter.autostart.AutoStartManagementActivity"
+                    "com.miui.permcenter.permissions.PermissionsEditorActivity"
                 )
-            ),
+                putExtra("extra_pkgname", pkg)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (tryStart(context, miuiAppPerms)) return
+            if (tryStart(context, appInfoIntent)) return
+        }
+
+        val candidates = listOf(
             Intent().setComponent(
                 ComponentName(
                     "com.coloros.safecenter",
@@ -109,8 +123,20 @@ object WifiHelper {
             ),
             Intent().setComponent(
                 ComponentName(
+                    "com.oplus.battery",
+                    "com.oplus.powermanager.fuelgaue.PowerUsageModelActivity"
+                )
+            ),
+            Intent().setComponent(
+                ComponentName(
                     "com.oppo.safe",
                     "com.oppo.safe.permission.startup.StartupAppListActivity"
+                )
+            ),
+            Intent().setComponent(
+                ComponentName(
+                    "com.oneplus.security",
+                    "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity"
                 )
             ),
             Intent().setComponent(
@@ -127,6 +153,24 @@ object WifiHelper {
             ),
             Intent().setComponent(
                 ComponentName(
+                    "com.hihonor.systemmanager",
+                    "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"
+                )
+            ),
+            Intent().setComponent(
+                ComponentName(
+                    "com.samsung.android.lool",
+                    "com.samsung.android.sm.battery.ui.BatteryActivity"
+                )
+            ),
+            Intent().setComponent(
+                ComponentName(
+                    "com.transsion.phonemanager",
+                    "com.itel.autobootmanager.activity.AutoBootMgrActivity"
+                )
+            ),
+            Intent().setComponent(
+                ComponentName(
                     "com.asus.mobilemanager",
                     "com.asus.mobilemanager.autostart.AutoStartActivity"
                 )
@@ -134,17 +178,14 @@ object WifiHelper {
         )
         for (intent in candidates) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            val resolved = context.packageManager.resolveActivity(intent, 0)
-            if (resolved != null) {
-                val started = runCatching { context.startActivity(intent) }.isSuccess
-                if (started) return
-            }
+            if (tryStart(context, intent)) return
         }
-        val appInfoIntent = Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.parse("package:${context.packageName}")
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(appInfoIntent) }
+        tryStart(context, appInfoIntent)
+    }
+
+    private fun tryStart(context: Context, intent: Intent): Boolean {
+        val resolved = context.packageManager.resolveActivity(intent, 0) ?: return false
+        return runCatching { context.startActivity(intent) }.isSuccess
     }
 
     private fun cleanSsid(raw: String?): String? {
