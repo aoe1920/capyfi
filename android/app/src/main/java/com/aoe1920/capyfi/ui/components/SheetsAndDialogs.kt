@@ -1,8 +1,8 @@
 package com.aoe1920.capyfi.ui.components
 
 import android.os.Build
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,8 +48,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -110,7 +113,7 @@ fun UpdateBottomSheet(
     )
     val mergeProgress by animateFloatAsState(
         targetValue = if (downloading) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 280f),
+        animationSpec = tween(durationMillis = 280, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)),
         label = "liquidMerge"
     )
 
@@ -197,61 +200,105 @@ fun UpdateBottomSheet(
                     .fillMaxWidth()
                     .height(46.dp)
             ) {
-                val totalWidth = maxWidth
-                val gap = 12.dp * (1f - mergeProgress).coerceIn(0f, 1f)
-                val halfWidth = (totalWidth - gap) / 2f
-                val leftWidth = (halfWidth * (1f - mergeProgress)).coerceAtLeast(0.dp)
-                val rightWidth = halfWidth + (totalWidth - halfWidth) * mergeProgress
-                val buttonsVisible = mergeProgress < 0.98f
+                val density = LocalDensity.current
+                val gapDp = 12.dp
+                val halfWidth = (maxWidth - gapDp) / 2f
+                val inwardShiftPx = with(density) { (gapDp / 2f + 10.dp).toPx() } * mergeProgress
+                val textShiftPx = with(density) { 12.dp.toPx() } * mergeProgress
+                val pillScaleX = 1f + 0.08f * mergeProgress
+                val pillLayerAlpha = (1f - ((mergeProgress - 0.55f) / 0.45f).coerceIn(0f, 1f))
+                val buttonTextAlpha = (1f - (mergeProgress / 0.45f).coerceIn(0f, 1f))
+                val progressAlpha = ((mergeProgress - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                val progressScale = 0.96f + 0.04f * progressAlpha
 
-                if (buttonsVisible) {
+                if (pillLayerAlpha > 0.01f) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
-                            .width(leftWidth)
+                            .width(halfWidth)
                             .fillMaxHeight()
+                            .graphicsLayer {
+                                translationX = inwardShiftPx
+                                scaleX = pillScaleX
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                                alpha = pillLayerAlpha
+                            }
                             .clip(CircleShape)
-                            .background(colors.secondaryButton)
-                            .alpha((1f - mergeProgress * 1.8f).coerceIn(0f, 1f))
-                            .clickable(enabled = !downloading, onClick = onLater),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Để sau",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.textPrimary,
-                            maxLines = 1
-                        )
-                    }
+                            .background(colors.primary)
+                    )
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .width(rightWidth)
+                            .width(halfWidth)
                             .fillMaxHeight()
+                            .graphicsLayer {
+                                translationX = -inwardShiftPx
+                                scaleX = pillScaleX
+                                transformOrigin = TransformOrigin(1f, 0.5f)
+                                alpha = pillLayerAlpha
+                            }
                             .clip(CircleShape)
                             .background(colors.primary)
-                            .alpha((1f - mergeProgress * 1.4f).coerceIn(0f, 1f))
-                            .clickable(enabled = !downloading, onClick = onUpdate),
-                        contentAlignment = Alignment.Center
+                    )
+                }
+
+                if (buttonTextAlpha > 0.01f || !downloading) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(gapDp)
                     ) {
-                        Text(
-                            text = "Cập nhật",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onPrimary,
-                            maxLines = 1
-                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .clickable(enabled = !downloading, onClick = onLater),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Để sau",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onPrimary,
+                                maxLines = 1,
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = buttonTextAlpha
+                                    translationX = textShiftPx
+                                }
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .clickable(enabled = !downloading, onClick = onUpdate),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Cập nhật",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onPrimary,
+                                maxLines = 1,
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = buttonTextAlpha
+                                    translationX = -textShiftPx
+                                }
+                            )
+                        }
                     }
                 }
 
-                if (mergeProgress > 0.02f) {
+                if (progressAlpha > 0.01f) {
                     Box(
                         modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .width(rightWidth)
-                            .fillMaxHeight()
-                            .alpha((mergeProgress * 1.4f).coerceIn(0f, 1f))
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = progressAlpha
+                                scaleX = progressScale
+                                scaleY = progressScale
+                            }
                             .clip(CircleShape)
                             .background(colors.primaryContainer)
                             .border(1.dp, colors.primary.copy(alpha = 0.25f), CircleShape)
@@ -262,71 +309,65 @@ fun UpdateBottomSheet(
                                 .fillMaxWidth(animatedPct.coerceIn(0f, 1f))
                                 .background(colors.primary)
                         )
-                        if (mergeProgress > 0.55f) {
-                            val labelAlpha = ((mergeProgress - 0.55f) / 0.45f).coerceIn(0f, 1f)
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .alpha(labelAlpha)
-                                    .padding(horizontal = 44.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = progressLabel,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = colors.onPrimaryContainer
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .alpha(labelAlpha)
-                                    .drawWithContent {
-                                        clipRect(right = size.width * animatedPct.coerceIn(0f, 1f)) {
-                                            this@drawWithContent.drawContent()
-                                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 44.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = progressLabel,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = FontFamily.Monospace,
+                                color = colors.onPrimaryContainer
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .drawWithContent {
+                                    clipRect(right = size.width * animatedPct.coerceIn(0f, 1f)) {
+                                        this@drawWithContent.drawContent()
                                     }
-                                    .padding(horizontal = 44.dp),
+                                }
+                                .padding(horizontal = 44.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = progressLabel,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = FontFamily.Monospace,
+                                color = colors.onPrimary
+                            )
+                        }
+                        IconButton(
+                            onClick = onCancel,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = 4.dp)
+                                .size(36.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (animatedPct >= 0.88f) {
+                                            colors.onPrimary.copy(alpha = 0.2f)
+                                        } else {
+                                            colors.card.copy(alpha = 0.9f)
+                                        }
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = progressLabel,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = colors.onPrimary
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Hủy",
+                                    tint = if (animatedPct >= 0.88f) colors.onPrimary else colors.textPrimary,
+                                    modifier = Modifier.size(16.dp)
                                 )
-                            }
-                            IconButton(
-                                onClick = onCancel,
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .alpha(labelAlpha)
-                                    .padding(end = 4.dp)
-                                    .size(36.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (animatedPct >= 0.88f) {
-                                                colors.onPrimary.copy(alpha = 0.2f)
-                                            } else {
-                                                colors.card.copy(alpha = 0.9f)
-                                            }
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Hủy",
-                                        tint = if (animatedPct >= 0.88f) colors.onPrimary else colors.textPrimary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
                             }
                         }
                     }

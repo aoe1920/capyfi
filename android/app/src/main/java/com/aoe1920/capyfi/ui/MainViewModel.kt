@@ -248,7 +248,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }) {
                 DownloadOutcome.StartedInstall -> {
-                    _updateState.value = UpdateUiState()
+                    _updateState.value = _updateState.value.copy(
+                        downloading = false,
+                        progressPercent = 0,
+                        downloadedBytes = 0L,
+                        error = null
+                    )
                 }
                 DownloadOutcome.NeedsInstallPermission -> {
                     _updateState.value = _updateState.value.copy(
