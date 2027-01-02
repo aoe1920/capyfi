@@ -27,6 +27,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 const WM_APP_WAKE: u32 = WM_APP + 1;
+const UPDATE_CHECK_INTERVAL_SECS: u64 = 4 * 60 * 60;
+const UPDATE_LOOP_SLEEP_SECS: u64 = 30;
 
 pub(crate) fn wake_ui(hwnd_val: isize) {
     if hwnd_val != 0 {
@@ -358,6 +360,35 @@ fn spawn_poll_worker(
     });
 }
 
+fn spawn_update_loop(
+    service: Arc<CapyFiService>,
+    ui: Arc<Mutex<UiState>>,
+    stop_flag: Arc<AtomicBool>,
+    wake_hwnd: isize,
+) {
+    thread::spawn(move || {
+        let mut elapsed: u64 = 0;
+        while !stop_flag.load(Ordering::Relaxed) {
+            thread::sleep(Duration::from_secs(UPDATE_LOOP_SLEEP_SECS));
+            if stop_flag.load(Ordering::Relaxed) {
+                break;
+            }
+            elapsed += UPDATE_LOOP_SLEEP_SECS;
+            if elapsed < UPDATE_CHECK_INTERVAL_SECS {
+                continue;
+            }
+            elapsed = 0;
+            let should_check = {
+                let state = ui.lock().unwrap_or_else(|e| e.into_inner());
+                state.check_updates && !state.update_ready && !state.update_downloading
+            };
+            if should_check {
+                spawn_update_check(Arc::clone(&service), Arc::clone(&ui), wake_hwnd);
+            }
+        }
+    });
+}
+
 pub fn run_tray(
     service: Arc<CapyFiService>,
     app_root: PathBuf,
@@ -398,6 +429,12 @@ pub fn run_tray(
     if initial_check_updates {
         spawn_update_check(Arc::clone(&service), Arc::clone(&ui), wake_hwnd);
     }
+    spawn_update_loop(
+        Arc::clone(&service),
+        Arc::clone(&ui),
+        Arc::clone(&stop_flag),
+        wake_hwnd,
+    );
     maybe_show_welcome_toast(&service, &app_root, &log_path);
 
     unsafe {
