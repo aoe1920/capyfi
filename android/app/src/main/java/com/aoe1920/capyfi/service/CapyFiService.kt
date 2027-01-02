@@ -16,6 +16,7 @@ import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
 import android.service.quicksettings.TileService
 import androidx.core.app.NotificationCompat
@@ -54,6 +55,7 @@ class CapyFiService : Service() {
     private lateinit var prefs: PreferencesStore
     private lateinit var logStore: LogStore
     private lateinit var connectivityManager: ConnectivityManager
+    private lateinit var powerManager: PowerManager
     private val rateLimiter = RateLimiter()
     private val checkMutex = Mutex()
     private var monitorJob: Job? = null
@@ -159,6 +161,7 @@ class CapyFiService : Service() {
         prefs = PreferencesStore(this)
         logStore = LogStore.getInstance(this)
         connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
         ensureNotificationChannel()
         wifiNetwork = WifiHelper.findWifiNetwork(this)
         cachedSsid = WifiHelper.getCurrentSsid(this, wifiNetwork)
@@ -257,7 +260,25 @@ class CapyFiService : Service() {
 
     private fun triggerImmediateCheck() {
         serviceScope.launch {
-            runCheckCycle(force = true)
+            withShortWakeLock {
+                runCheckCycle(force = true)
+            }
+        }
+    }
+
+    private inline fun <T> withShortWakeLock(timeoutMs: Long = RECONNECT_WAKELOCK_MS, block: () -> T): T {
+        val wakeLock = runCatching {
+            powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKELOCK_TAG).apply {
+                setReferenceCounted(false)
+                acquire(timeoutMs)
+            }
+        }.getOrNull()
+        return try {
+            block()
+        } finally {
+            if (wakeLock != null && wakeLock.isHeld) {
+                runCatching { wakeLock.release() }
+            }
         }
     }
 
@@ -725,6 +746,8 @@ class CapyFiService : Service() {
         const val CHANNEL_ID = "capyfi_status"
         const val NOTIFICATION_ID = 1001
         const val TRANSIENT_RETRY_MS = 12_000L
+        const val RECONNECT_WAKELOCK_MS = 25_000L
+        const val WAKELOCK_TAG = "CapyFi:ReconnectWakeLock"
         const val ACTION_START = "com.aoe1920.capyfi.START"
         const val ACTION_PAUSE = "com.aoe1920.capyfi.PAUSE"
         const val ACTION_RESUME = "com.aoe1920.capyfi.RESUME"
