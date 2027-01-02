@@ -15,20 +15,40 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tray_icon::menu::MenuEvent;
 use tray_icon::TrayIconBuilder;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, PostMessageW,
-    PostQuitMessage, RegisterClassW, TranslateMessage, HWND_MESSAGE, MSG, WM_APP, WM_QUIT,
-    WNDCLASSW,
+    PostQuitMessage, RegisterClassW, TranslateMessage, MSG, WM_APP, WM_QUIT, WNDCLASSW,
 };
 
 const WM_APP_WAKE: u32 = WM_APP + 1;
+const WM_APP_POWER_RESUME: u32 = WM_APP + 2;
+const WM_POWERBROADCAST: u32 = 0x0218;
+const PBT_APMRESUMESUSPEND: usize = 0x0007;
+const PBT_APMRESUMEAUTOMATIC: usize = 0x0012;
 const UPDATE_CHECK_INTERVAL_SECS: u64 = 4 * 60 * 60;
 const UPDATE_LOOP_SLEEP_SECS: u64 = 30;
+const POWER_RESUME_DEBOUNCE_SECS: u64 = 5;
+const POWER_RESUME_DELAY_MS: u64 = 1500;
+
+unsafe extern "system" fn event_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: usize,
+    lparam: isize,
+) -> isize {
+    if msg == WM_POWERBROADCAST
+        && (wparam == PBT_APMRESUMEAUTOMATIC || wparam == PBT_APMRESUMESUSPEND)
+    {
+        PostMessageW(hwnd, WM_APP_POWER_RESUME, 0, 0);
+        return 1;
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
 
 pub(crate) fn wake_ui(hwnd_val: isize) {
     if hwnd_val != 0 {
@@ -44,7 +64,7 @@ fn create_event_window() -> HWND {
         let hinstance = GetModuleHandleW(std::ptr::null());
         let wc = WNDCLASSW {
             style: 0,
-            lpfnWndProc: Some(DefWindowProcW),
+            lpfnWndProc: Some(event_wnd_proc),
             cbClsExtra: 0,
             cbWndExtra: 0,
             hInstance: hinstance,
@@ -64,7 +84,7 @@ fn create_event_window() -> HWND {
             0,
             0,
             0,
-            HWND_MESSAGE,
+            std::ptr::null_mut(),
             std::ptr::null_mut(),
             hinstance,
             std::ptr::null(),
@@ -455,13 +475,42 @@ pub fn run_tray(
 
     unsafe {
         let mut msg: MSG = std::mem::zeroed();
+        let mut last_power_resume: Option<Instant> = None;
         while !stop_flag.load(Ordering::Relaxed) {
             let status = GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0);
             if status <= 0 || msg.message == WM_QUIT {
                 stop_flag.store(true, Ordering::Relaxed);
                 break;
             }
-            if msg.message != WM_APP_WAKE {
+            if msg.message == WM_APP_POWER_RESUME {
+                let debounced = last_power_resume
+                    .map(|t| t.elapsed() < Duration::from_secs(POWER_RESUME_DEBOUNCE_SECS))
+                    .unwrap_or(false);
+                if !debounced {
+                    last_power_resume = Some(Instant::now());
+                    let is_paused = ui.lock().unwrap_or_else(|e| e.into_inner()).paused;
+                    if !is_paused {
+                        service.reset_all_backoff();
+                        service.logger.log(
+                            "INFO",
+                            "System resumed from sleep; scheduling Wi-Fi check",
+                            LogFields {
+                                outcome: Some("power_resume"),
+                                ..Default::default()
+                            },
+                        );
+                        let svc = Arc::clone(&service);
+                        let ui_clone = Arc::clone(&ui);
+                        let stop_clone = Arc::clone(&stop_flag);
+                        thread::spawn(move || {
+                            thread::sleep(Duration::from_millis(POWER_RESUME_DELAY_MS));
+                            if !stop_clone.load(Ordering::Relaxed) {
+                                trigger_cycle(svc, ui_clone, "power_resume", wake_hwnd);
+                            }
+                        });
+                    }
+                }
+            } else if msg.message != WM_APP_WAKE {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }

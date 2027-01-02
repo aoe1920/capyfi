@@ -119,6 +119,11 @@ impl CapyFiService {
             || matches!(trigger_reason, "cli_once" | "tray_manual" | "tray_resume")
     }
 
+    pub fn reset_all_backoff(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.rate_limiter.reset_all_failures();
+    }
+
     pub fn resolve_ssid(&self, force_refresh: bool) -> Option<String> {
         if !force_refresh {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -249,7 +254,10 @@ impl CapyFiService {
             };
         };
 
-        let bypass_cooldown = matches!(trigger_reason, "tray_manual" | "tray_resume");
+        let bypass_cooldown = matches!(
+            trigger_reason,
+            "tray_manual" | "tray_resume" | "power_resume"
+        );
         let (enabled, allowed, wait_seconds) = {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let enabled = state.enabled_profiles.contains(&profile.name);
