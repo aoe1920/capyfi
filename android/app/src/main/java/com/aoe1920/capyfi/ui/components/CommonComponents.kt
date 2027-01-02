@@ -2,7 +2,9 @@ package com.aoe1920.capyfi.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -144,17 +146,22 @@ fun ElasticGliderTabs(
     ) {
         val count = options.size.coerceAtLeast(1)
         val segmentWidth = maxWidth / count
-        val gliderOffset by animateDpAsState(
-            targetValue = segmentWidth * selectedIndex,
-            animationSpec = spring(dampingRatio = 0.85f, stiffness = 750f),
-            label = "gliderOffset"
+        val gliderPosition by animateFloatAsState(
+            targetValue = selectedIndex.toFloat(),
+            animationSpec = tween(
+                durationMillis = 240,
+                easing = FastOutSlowInEasing
+            ),
+            label = "gliderPosition"
         )
 
         Box(
             modifier = Modifier
-                .offset(x = gliderOffset)
                 .width(segmentWidth)
                 .fillMaxHeight()
+                .graphicsLayer {
+                    translationX = size.width * gliderPosition
+                }
                 .clip(CircleShape)
                 .background(colors.primaryContainer)
         )
@@ -164,7 +171,7 @@ fun ElasticGliderTabs(
                 val active = index == selectedIndex
                 val textColor by animateColorAsState(
                     targetValue = if (active) colors.onPrimaryContainer else colors.textSecondary,
-                    animationSpec = tween(100),
+                    animationSpec = tween(180),
                     label = "gliderText"
                 )
                 Box(
