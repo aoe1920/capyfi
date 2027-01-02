@@ -1,7 +1,6 @@
 package com.aoe1920.capyfi.ui.components
 
 import android.os.Build
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -10,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
@@ -44,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -106,7 +108,7 @@ fun UpdateBottomSheet(
     )
     val mergeProgress by animateFloatAsState(
         targetValue = if (downloading) 1f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 280f),
         label = "liquidMerge"
     )
 
@@ -188,53 +190,66 @@ fun UpdateBottomSheet(
                 )
             }
 
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(46.dp)
             ) {
-                if (mergeProgress < 0.99f && !downloading) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .background(colors.secondaryButton)
-                                .clickable(onClick = onLater),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Để sau",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.textPrimary
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .background(colors.primary)
-                                .clickable(onClick = onUpdate),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Cập nhật",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.onPrimary
-                            )
-                        }
-                    }
-                } else {
+                val totalWidth = maxWidth
+                val gap = 12.dp * (1f - mergeProgress).coerceIn(0f, 1f)
+                val halfWidth = (totalWidth - gap) / 2f
+                val leftWidth = (halfWidth * (1f - mergeProgress)).coerceAtLeast(0.dp)
+                val rightWidth = halfWidth + (totalWidth - halfWidth) * mergeProgress
+                val buttonsVisible = mergeProgress < 0.98f
+
+                if (buttonsVisible) {
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .align(Alignment.CenterStart)
+                            .width(leftWidth)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(colors.secondaryButton)
+                            .alpha((1f - mergeProgress * 1.8f).coerceIn(0f, 1f))
+                            .clickable(enabled = !downloading, onClick = onLater),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Để sau",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary,
+                            maxLines = 1
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(rightWidth)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(colors.primary)
+                            .alpha((1f - mergeProgress * 1.4f).coerceIn(0f, 1f))
+                            .clickable(enabled = !downloading, onClick = onUpdate),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Cập nhật",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onPrimary,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                if (mergeProgress > 0.02f) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(rightWidth)
+                            .fillMaxHeight()
+                            .alpha((mergeProgress * 1.4f).coerceIn(0f, 1f))
                             .clip(CircleShape)
                             .background(colors.primaryContainer)
                             .border(1.dp, colors.primary.copy(alpha = 0.25f), CircleShape)
@@ -245,65 +260,71 @@ fun UpdateBottomSheet(
                                 .fillMaxWidth(animatedPct.coerceIn(0f, 1f))
                                 .background(colors.primary)
                         )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 44.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = progressLabel,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = FontFamily.Monospace,
-                                color = colors.onPrimaryContainer
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .drawWithContent {
-                                    clipRect(right = size.width * animatedPct.coerceIn(0f, 1f)) {
-                                        this@drawWithContent.drawContent()
-                                    }
-                                }
-                                .padding(horizontal = 44.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = progressLabel,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = FontFamily.Monospace,
-                                color = colors.onPrimary
-                            )
-                        }
-                        IconButton(
-                            onClick = onCancel,
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(end = 4.dp)
-                                .size(36.dp)
-                        ) {
+                        if (mergeProgress > 0.55f) {
+                            val labelAlpha = ((mergeProgress - 0.55f) / 0.45f).coerceIn(0f, 1f)
                             Box(
                                 modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (animatedPct >= 0.88f) {
-                                            colors.onPrimary.copy(alpha = 0.2f)
-                                        } else {
-                                            colors.card.copy(alpha = 0.9f)
-                                        }
-                                    ),
+                                    .fillMaxSize()
+                                    .alpha(labelAlpha)
+                                    .padding(horizontal = 44.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Hủy",
-                                    tint = if (animatedPct >= 0.88f) colors.onPrimary else colors.textPrimary,
-                                    modifier = Modifier.size(16.dp)
+                                Text(
+                                    text = progressLabel,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = colors.onPrimaryContainer
                                 )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .alpha(labelAlpha)
+                                    .drawWithContent {
+                                        clipRect(right = size.width * animatedPct.coerceIn(0f, 1f)) {
+                                            this@drawWithContent.drawContent()
+                                        }
+                                    }
+                                    .padding(horizontal = 44.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = progressLabel,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = colors.onPrimary
+                                )
+                            }
+                            IconButton(
+                                onClick = onCancel,
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .alpha(labelAlpha)
+                                    .padding(end = 4.dp)
+                                    .size(36.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (animatedPct >= 0.88f) {
+                                                colors.onPrimary.copy(alpha = 0.2f)
+                                            } else {
+                                                colors.card.copy(alpha = 0.9f)
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Hủy",
+                                        tint = if (animatedPct >= 0.88f) colors.onPrimary else colors.textPrimary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -493,28 +514,32 @@ fun MitLicenseBottomSheet(onDismiss: () -> Unit) {
                     fontSize = 13.sp,
                     lineHeight = 20.sp,
                     fontWeight = FontWeight.Medium,
-                    color = colors.textPrimary
+                    color = colors.textPrimary,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Text(
                     text = "Cấp phép miễn phí cho bất kỳ ai nhận được bản sao phần mềm và tài liệu đi kèm quyền sử dụng, sao chép, chỉnh sửa, hợp nhất, xuất bản, phân phối, cấp phép lại và/hoặc bán phần mềm không giới hạn.",
                     fontSize = 13.sp,
                     lineHeight = 20.sp,
                     textAlign = TextAlign.Justify,
-                    color = colors.textSecondary
+                    color = colors.textSecondary,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Text(
                     text = "Thông báo bản quyền và giấy phép này phải được giữ nguyên trong mọi bản sao hoặc phần quan trọng của phần mềm.",
                     fontSize = 13.sp,
                     lineHeight = 20.sp,
                     textAlign = TextAlign.Justify,
-                    color = colors.textSecondary
+                    color = colors.textSecondary,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Text(
                     text = "Phần mềm được cung cấp \"nguyên trạng\", không kèm bất kỳ bảo đảm nào. Tác giả không chịu trách nhiệm đối với mọi khiếu nại, thiệt hại hoặc nghĩa vụ phát sinh từ việc sử dụng phần mềm.",
                     fontSize = 13.sp,
                     lineHeight = 20.sp,
                     textAlign = TextAlign.Justify,
-                    color = colors.textSecondary
+                    color = colors.textSecondary,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
@@ -552,10 +577,21 @@ fun DebugInfoBottomSheet(
                 fontWeight = FontWeight.Bold,
                 color = colors.textPrimary
             )
-            DebugLine("Phiên bản", appVersion)
-            DebugLine("Thiết bị", "${Build.MANUFACTURER} ${Build.MODEL}")
-            DebugLine("Android", "${Build.VERSION.RELEASE} · $abi")
-            DebugLine("SSID hiện tại", activeSsid ?: "Không xác định")
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = colors.background,
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Column {
+                    DebugLine("Phiên bản", appVersion)
+                    HorizontalDivider(color = colors.divider, thickness = 1.dp)
+                    DebugLine("Thiết bị", "${Build.MANUFACTURER} ${Build.MODEL}")
+                    HorizontalDivider(color = colors.divider, thickness = 1.dp)
+                    DebugLine("Android", "${Build.VERSION.RELEASE} · $abi")
+                    HorizontalDivider(color = colors.divider, thickness = 1.dp)
+                    DebugLine("SSID hiện tại", activeSsid ?: "Không xác định")
+                }
+            }
         }
     }
 }
@@ -566,9 +602,7 @@ private fun DebugLine(label: String, value: String) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.background)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         Text(
             text = label,

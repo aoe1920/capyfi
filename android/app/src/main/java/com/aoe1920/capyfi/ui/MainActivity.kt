@@ -26,6 +26,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -74,9 +75,18 @@ class MainActivity : ComponentActivity() {
                     ActivityResultContracts.RequestMultiplePermissions()
                 ) { viewModel.refreshPermissions() }
 
+                val notifRequestStartedAt = remember { mutableLongStateOf(0L) }
                 val notificationLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission()
-                ) { viewModel.refreshPermissions() }
+                ) { granted ->
+                    viewModel.refreshPermissions()
+                    if (!granted && System.currentTimeMillis() - notifRequestStartedAt.longValue < 350L) {
+                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                        }
+                        runCatching { startActivity(intent) }
+                    }
+                }
 
                 val requestLocation = {
                     locationLauncher.launch(
@@ -89,7 +99,14 @@ class MainActivity : ComponentActivity() {
 
                 val requestNotification = {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notifRequestStartedAt.longValue = System.currentTimeMillis()
                         notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                        }
+                        runCatching { startActivity(intent) }
+                        Unit
                     }
                 }
 

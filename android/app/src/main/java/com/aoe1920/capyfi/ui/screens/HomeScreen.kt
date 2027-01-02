@@ -287,63 +287,54 @@ fun HomeScreen(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Mạng Wi-Fi",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.primary,
-                modifier = Modifier.padding(horizontal = 8.dp)
-            )
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = colors.card,
-                shape = RoundedCornerShape(24.dp)
-            ) {
-                Column {
-                    profiles.forEachIndexed { index, profile ->
-                        val isActive = snapshot.activeProfileId == profile.id &&
-                            snapshot.state == ConnectionState.CONNECTED
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 68.dp)
-                                .clickable { onToggleProfile(profile.id, !profile.enabled) }
-                                .padding(horizontal = 20.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = colors.card,
+            shape = RoundedCornerShape(24.dp)
+        ) {
+            Column {
+                profiles.forEachIndexed { index, profile ->
+                    val isActive = snapshot.activeProfileId == profile.id &&
+                        snapshot.state == ConnectionState.CONNECTED
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 68.dp)
+                            .clickable { onToggleProfile(profile.id, !profile.enabled) }
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = profile.title,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.textPrimary
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = profile.title,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = colors.textPrimary
+                                    text = profile.subtitle,
+                                    fontSize = 13.sp,
+                                    color = colors.textSecondary
                                 )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (isActive) {
                                     Text(
-                                        text = profile.subtitle,
+                                        text = " · Đang dùng",
                                         fontSize = 13.sp,
-                                        color = colors.textSecondary
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.primary
                                     )
-                                    if (isActive) {
-                                        Text(
-                                            text = " · Đang dùng",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = colors.primary
-                                        )
-                                    }
                                 }
                             }
-                            Spacer(Modifier.width(12.dp))
-                            ElasticSlimeSwitch(
-                                checked = profile.enabled,
-                                onCheckedChange = { onToggleProfile(profile.id, it) }
-                            )
                         }
-                        if (index < profiles.lastIndex) {
-                            HorizontalDivider(color = colors.divider, thickness = 1.dp)
-                        }
+                        Spacer(Modifier.width(12.dp))
+                        ElasticSlimeSwitch(
+                            checked = profile.enabled,
+                            onCheckedChange = { onToggleProfile(profile.id, it) }
+                        )
+                    }
+                    if (index < profiles.lastIndex) {
+                        HorizontalDivider(color = colors.divider, thickness = 1.dp)
                     }
                 }
             }

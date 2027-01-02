@@ -161,7 +161,7 @@ fun SettingsScreen(
             )
         }
 
-        SettingsSection(title = "Giới thiệu") {
+        SettingsSection(title = "Khác") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

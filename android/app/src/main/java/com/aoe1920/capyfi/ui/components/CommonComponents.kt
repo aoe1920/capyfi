@@ -67,7 +67,7 @@ fun ElasticSlimeSwitch(
         label = "switchTrack"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (checked) colors.primary else colors.textSecondary.copy(alpha = 0.45f),
+        targetValue = if (checked) colors.primary else colors.secondaryButton,
         animationSpec = tween(200),
         label = "switchBorder"
     )
