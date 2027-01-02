@@ -227,6 +227,9 @@ impl TrayMenu {
 
     pub fn apply_snapshot(&mut self, snap: &UiState) {
         self.status_item.set_text(snap.status_menu_text());
+        let is_standby = snap.status == "unmanaged_ssid";
+        self.reconnect_item.set_enabled(!is_standby);
+        self.pause_item.set_enabled(!is_standby);
         self.pause_item.set_text(if snap.paused {
             "Tiếp tục"
         } else {
