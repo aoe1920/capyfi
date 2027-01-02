@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aoe1920.capyfi.R
@@ -77,6 +78,7 @@ fun HomeScreen(
 ) {
     val colors = CapyFiTheme.colors
     val isPaused = snapshot.state == ConnectionState.PAUSED
+    val isStandby = snapshot.state == ConnectionState.STANDBY
     val isBusy = snapshot.state == ConnectionState.CHECKING || snapshot.state == ConnectionState.RECONNECTING
     val isError = snapshot.state == ConnectionState.ERROR
 
@@ -173,7 +175,7 @@ fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Crossfade(
@@ -191,8 +193,11 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
-                Spacer(Modifier.width(18.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Spacer(Modifier.width(16.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
                     AnimatedContent(
                         targetState = headline,
                         transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
@@ -200,21 +205,26 @@ fun HomeScreen(
                     ) { text ->
                         Text(
                             text = text,
-                            fontSize = 22.sp,
+                            fontSize = 21.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = headlineColor
+                            color = headlineColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Text(
                         text = subtitle,
                         fontSize = 14.sp,
-                        color = if (isError) colors.statusError else colors.textPrimary.copy(alpha = 0.8f)
+                        color = if (isError) colors.statusError else colors.textPrimary.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = timeLabel,
                         fontSize = 12.sp,
-                        color = colors.textSecondary
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -228,9 +238,10 @@ fun HomeScreen(
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
+                    .alpha(if (isStandby) 0.45f else 1f)
                     .clip(CircleShape)
                     .background(colors.secondaryButton)
-                    .clickable(onClick = onTogglePause),
+                    .clickable(enabled = !isStandby, onClick = onTogglePause),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
@@ -256,9 +267,10 @@ fun HomeScreen(
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
+                    .alpha(if (isStandby || isBusy) 0.45f else 1f)
                     .clip(CircleShape)
                     .background(colors.primary)
-                    .clickable(enabled = !isBusy, onClick = onCheckNow),
+                    .clickable(enabled = !isBusy && !isStandby, onClick = onCheckNow),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
