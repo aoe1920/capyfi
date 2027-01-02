@@ -5,7 +5,7 @@ use crate::toast::show_info_toast;
 use crate::tray_ui::{TrayIcons, TrayMenu, UiState};
 use crate::updater::{
     apply_velopack_update, check_latest_release, download_velopack_update,
-    wait_exit_then_apply_velopack_update, APP_VERSION,
+    wait_exit_then_apply_velopack_update, APP_VERSION, DEFAULT_UPDATE_REPO,
 };
 use crate::windows::{
     is_autostart_enabled, open_path, open_shell_target, set_autostart, start_wlan_watcher, to_wide,
@@ -463,6 +463,8 @@ pub fn run_tray(
                     open_path(&log_path);
                 } else if id == &tray_menu.config_item.id().0 {
                     open_path(&config_path);
+                } else if id == &tray_menu.github_item.id().0 {
+                    open_shell_target(&format!("https://github.com/{DEFAULT_UPDATE_REPO}"));
                 } else if id == &tray_menu.update_item.id().0 {
                     trigger_update_download(&service, &ui, wake_hwnd);
                 } else if id == &tray_menu.autostart_item.id().0 {

@@ -149,6 +149,7 @@ pub struct TrayMenu {
     pub config_item: MenuItem,
     pub autostart_item: CheckMenuItem,
     pub update_toggle_item: CheckMenuItem,
+    pub github_item: MenuItem,
     pub profile_items: HashMap<String, (String, CheckMenuItem)>,
     update_inserted: bool,
 }
@@ -182,6 +183,7 @@ impl TrayMenu {
             CheckMenuItem::new("Khởi động cùng Windows", true, is_autostart_enabled(), None);
         let update_toggle_item =
             CheckMenuItem::new("Tự động cập nhật", true, initial_check_updates, None);
+        let github_item = MenuItem::new("GitHub", true, None);
         let footer_item = MenuItem::new(
             format!("v{APP_VERSION} · © 2027 CapyFi · aoe1920"),
             false,
@@ -194,6 +196,7 @@ impl TrayMenu {
             &autostart_item,
             &update_toggle_item,
             &PredefinedMenuItem::separator(),
+            &github_item,
             &footer_item,
         ]);
 
@@ -220,6 +223,7 @@ impl TrayMenu {
             config_item,
             autostart_item,
             update_toggle_item,
+            github_item,
             profile_items,
             update_inserted: false,
         }
