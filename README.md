@@ -15,8 +15,8 @@
 | | |
 | :--- | :--- |
 | **Tự động kết nối lại** | Phát hiện mất phiên và tự đăng nhập lại cho **HCMUS Wi-Fi** và **KTX Wi-Fi**, không cần mở trình duyệt. |
-| **Chạy nền siêu nhẹ** | Viết native cho Windows (khay hệ thống) và Android (Quick Settings Tile, giao diện Sáng/Tối). |
-| **Cập nhật trong app** | Tự kiểm tra, tải và cài đặt phiên bản mới trực tiếp từ GitHub Releases. |
+| **Chạy nền siêu nhẹ** | Ứng dụng native trên Windows và Android, hỗ trợ khay hệ thống, ô bật tắt nhanh và giao diện Sáng/Tối. |
+| **Cập nhật tự động** | Tự kiểm tra, tải và cài đặt phiên bản mới trực tiếp từ GitHub Releases. |
 
 ## Tải xuống
 
