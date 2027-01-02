@@ -12,7 +12,7 @@
 
 ## Tính năng chính
 
-| | |
+| Tính năng | Mô tả |
 | :--- | :--- |
 | **Tự động kết nối lại** | Phát hiện mất phiên và tự đăng nhập lại cho **HCMUS Wi-Fi** và **KTX Wi-Fi**, không cần mở trình duyệt. |
 | **Chạy nền siêu nhẹ** | Ứng dụng native trên Windows và Android, hỗ trợ khay hệ thống, ô bật tắt nhanh và giao diện Sáng/Tối. |
