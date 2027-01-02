@@ -376,18 +376,12 @@ class CapyFiService : Service() {
                         }
                     }
                 }
-                val previousBound = connectivityManager.boundNetworkForProcess
-                runCatching { connectivityManager.bindProcessToNetwork(null) }
-                try {
-                    runCatching {
-                        val addrs = Dns.SYSTEM.lookup(hostname)
-                        if (addrs.isNotEmpty()) {
-                            dnsCache[key] = addrs
-                            return addrs
-                        }
+                runCatching {
+                    val addrs = Dns.SYSTEM.lookup(hostname)
+                    if (addrs.isNotEmpty()) {
+                        dnsCache[key] = addrs
+                        return addrs
                     }
-                } finally {
-                    runCatching { connectivityManager.bindProcessToNetwork(previousBound) }
                 }
                 dnsCache[key]?.takeIf { it.isNotEmpty() }?.let { return it }
                 throw java.net.UnknownHostException("Unable to resolve host \"$hostname\"")
@@ -414,11 +408,8 @@ class CapyFiService : Service() {
             userAgent = "CapyFi-Android/${BuildConfig.VERSION_NAME}"
         )
 
-        val previousBound = connectivityManager.boundNetworkForProcess
-        runCatching { connectivityManager.bindProcessToNetwork(currentNetwork) }
-        try {
-            val result = probe.check()
-            val now = System.currentTimeMillis()
+        val result = probe.check()
+        val now = System.currentTimeMillis()
 
             if (result.online) {
                 val prevState = _snapshot.value.state
@@ -544,7 +535,13 @@ class CapyFiService : Service() {
             var usedWebViewFallback = false
             if (!afterAuth.online && (result.captiveDetected || authResult.httpStatus != null)) {
                 val fallbackUrl = result.redirectUrl?.takeIf { it.isNotBlank() } ?: matched.portalUrl
-                val webResult = HeadlessWebViewAuth.tryAuthenticate(this, fallbackUrl)
+                val previousBound = connectivityManager.boundNetworkForProcess
+                runCatching { connectivityManager.bindProcessToNetwork(currentNetwork) }
+                val webResult = try {
+                    HeadlessWebViewAuth.tryAuthenticate(this, fallbackUrl)
+                } finally {
+                    runCatching { connectivityManager.bindProcessToNetwork(previousBound) }
+                }
                 if (webResult.attempted) {
                     usedWebViewFallback = true
                     var webProbe = postAuthProbe.check()
@@ -639,9 +636,6 @@ class CapyFiService : Service() {
                 }
             }
             refreshNotification()
-        } finally {
-            runCatching { connectivityManager.bindProcessToNetwork(previousBound) }
-        }
     }
 
     private fun reportNetworkStatus(network: Network, hasConnectivity: Boolean) {
